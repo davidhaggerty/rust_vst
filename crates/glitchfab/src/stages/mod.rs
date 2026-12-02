@@ -1,0 +1,10 @@
+pub(crate) mod chopper;
+pub(crate) mod chorus;
+pub(crate) mod crush;
+pub(crate) mod gen;
+pub(crate) mod glitch;
+pub(crate) mod grain;
+pub(crate) mod lofi;
+pub(crate) mod ring;
+pub(crate) mod unison;
+pub(crate) mod vinyl;

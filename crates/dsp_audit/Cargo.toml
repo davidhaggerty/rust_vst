@@ -1,0 +1,31 @@
+[package]
+name = "dsp_audit"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["David J. Haggerty"]
+description = "Offline measurement harness for the nine pedal boxes (not shipped as a plugin)"
+publish = false
+default-run = "dsp_audit"
+
+[[bin]]
+name = "dsp_audit"
+path = "src/main.rs"
+
+[[bin]]
+name = "audio_probe"
+path = "src/bin/audio_probe.rs"
+
+[dependencies]
+nice-plug = "0.4.2"
+miniz_oxide = "0.8"
+pedal_shared = { path = "../pedal_shared" }
+dirtbox = { path = "../dirtbox" }
+timemachine = { path = "../timemachine" }
+hallpass = { path = "../hallpass" }
+modpod = { path = "../modpod" }
+filterqueen = { path = "../filterqueen" }
+pitchwitch = { path = "../pitchwitch" }
+dynadesk = { path = "../dynadesk" }
+glitchfab = { path = "../glitchfab" }
+utilstrip = { path = "../utilstrip" }

@@ -1,0 +1,70 @@
+name: Validate
+
+# Manual only: this job downloads the pluginval binary and validates every
+# bundle at strictness 5, which takes far longer than the unit-test suite.
+# ci.yml covers pushes and pull requests; run this before cutting a release.
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  pluginval:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Bundle plugins
+        run: ./scripts/bundle.sh
+
+      - name: Download pluginval
+        run: |
+          curl -fsSL https://api.github.com/repos/Tracktion/pluginval/releases/latest -o pluginval-latest.json
+          asset_url="$(python3 -c 'import json; release = json.load(open("pluginval-latest.json")); print(next(asset["browser_download_url"] for asset in release["assets"] if "macOS" in asset["name"]))')"
+          echo "pluginval asset: ${asset_url}"
+          curl -fsSL "${asset_url}" -o pluginval-macos.zip
+          mkdir -p pluginval-tool
+          unzip -q pluginval-macos.zip -d pluginval-tool
+          pluginval_bin="$(find "${PWD}/pluginval-tool" -type f -name pluginval | head -n 1)"
+          if [ -z "${pluginval_bin}" ]; then
+            echo "error: pluginval binary not found after unzip" >&2
+            exit 1
+          fi
+          chmod +x "${pluginval_bin}"
+          echo "PLUGINVAL_BIN=${pluginval_bin}" >> "$GITHUB_ENV"
+
+      - name: Validate all bundles with pluginval
+        run: |
+          passed=0
+          failed=0
+          failed_names=()
+          for bundle in target/bundled/*.vst3; do
+            [ -d "${bundle}" ] || continue
+            name="$(basename "${bundle}")"
+            log="pluginval-${name}.log"
+            if "${PLUGINVAL_BIN}" --strictness-level 5 --validate "${bundle}" > "${log}" 2>&1; then
+              passed=$((passed + 1))
+              echo "✓ ${name}"
+            else
+              failed=$((failed + 1))
+              failed_names+=("${name}")
+              echo "✗ FAILED: ${name}"
+              tail -n 40 "${log}" || true
+            fi
+          done
+          echo "pluginval summary: ${passed} passed / ${failed} failed"
+          if [ "$((passed + failed))" -eq 0 ]; then
+            echo "error: no bundles were validated" >&2
+            exit 1
+          fi
+          if [ "${failed}" -gt 0 ]; then
+            echo "Failed bundles (${failed}):"
+            printf '  %s\n' "${failed_names[@]}"
+            exit 1
+          fi

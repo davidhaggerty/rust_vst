@@ -1,0 +1,9 @@
+pub(crate) mod chorus;
+pub(crate) mod flanger;
+pub(crate) mod pan;
+pub(crate) mod phaser;
+pub(crate) mod synctrem;
+pub(crate) mod tremolo;
+pub(crate) mod vibe;
+pub(crate) mod vibrato;
+pub(crate) mod wobble;

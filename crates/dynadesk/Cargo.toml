@@ -1,0 +1,29 @@
+[package]
+name = "dynadesk"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["David J. Haggerty"]
+description = "DynamicsDesk: a 5-mode dynamics multi-effect box (comp, opto, limiter, gate, swell)"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+standalone = ["nice-plug/standalone"]
+
+[[bin]]
+name = "dynadesk_standalone"
+path = "src/main.rs"
+required-features = ["standalone"]
+
+[[bin]]
+name = "dynadesk_goldens"
+path = "src/bin/render_goldens.rs"
+
+[dependencies]
+nice-plug = "0.4.2"
+nice-plug-egui = "0.6.0"
+pedal_shared = { path = "../pedal_shared" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

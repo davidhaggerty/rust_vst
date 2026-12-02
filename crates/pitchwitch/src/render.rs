@@ -1,0 +1,71 @@
+//! PitchWitch side of the render harness: which modes exist and how to
+//! render one. The stimuli, feature analysis, tolerances, and golden-file
+//! IO live in `pedal_shared::render`. Regenerate the goldens (debug
+//! profile, same as the tests run) with:
+//! `cargo run -p pitchwitch --bin pitchwitch_goldens`
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use pedal_shared::render::{self, Features};
+
+use crate::{PitchWitch, WitchMode};
+
+/// Stable map key for a mode: label, lowercased, spaces to underscores.
+pub fn mode_key(mode: WitchMode) -> String {
+    mode.label().to_lowercase().replace(' ', "_")
+}
+
+/// Every mode key, in enum order.
+pub fn mode_keys() -> Vec<String> {
+    WitchMode::all().iter().map(|&mode| mode_key(mode)).collect()
+}
+
+/// Render one mode's output for a stimulus (tail window appended), at fixed
+/// default settings — the offline entry point the golden test and the
+/// `pitchwitch_goldens` bin share.
+pub fn render_mode(mode: WitchMode, input: &[f32]) -> Vec<f32> {
+    let sample_rate = render::SAMPLE_RATE;
+    let mut witch = PitchWitch {
+        sample_rate,
+        channels: crate::fresh_channels(sample_rate),
+        ..PitchWitch::default()
+    };
+    render::stimulus_with_tail(input).into_iter().map(|sample| witch.wet(mode, sample, 0)).collect()
+}
+
+/// `render_all` callback: mode key → rendered output.
+pub fn render_keyed(mode_key: &str, input: &[f32]) -> Vec<f32> {
+    let mode = WitchMode::all()
+        .into_iter()
+        .find(|mode| self::mode_key(*mode) == mode_key)
+        .unwrap_or_else(|| panic!("unknown mode key: {mode_key}"));
+    render_mode(mode, input)
+}
+
+/// Render every (mode, signal) pair at fixed settings.
+pub fn render_all_modes() -> BTreeMap<String, Features> {
+    render::render_all(&mode_keys(), render_keyed)
+}
+
+/// Where PitchWitch's committed goldens live.
+pub fn golden_path() -> PathBuf {
+    render::golden_path(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// A box at `sample_rate` with fresh per-channel state — the offline
+/// measurement entry point (`crates/dsp_audit`), which drives rates the golden
+/// harness never uses.
+pub fn box_at(sample_rate: f32) -> PitchWitch {
+    PitchWitch {
+        sample_rate,
+        channels: crate::fresh_channels(sample_rate),
+        ..PitchWitch::default()
+    }
+}
+
+/// One stereo frame routed the way `Plugin::process` routes it: left is
+/// channel 0, right is channel 1.
+pub fn render_frame(box_: &mut PitchWitch, mode: WitchMode, left: f32, right: f32) -> (f32, f32) {
+    (box_.wet(mode, left, 0), box_.wet(mode, right, 1))
+}

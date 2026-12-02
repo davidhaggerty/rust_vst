@@ -1,0 +1,23 @@
+[package]
+name = "pedal_shared"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+authors = ["David J. Haggerty"]
+description = "Shared DSP helpers, egui widgets, themes, and render harness for the pedal plugins"
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+# egui 0.37 has `default = []`, so its bundled fonts are opt-in behind
+# `default_fonts`. nice-plug-egui also depends on egui with
+# `default-features = false`, so unless this crate turns the feature on, the
+# font atlas is empty and every glyph in every editor draws as a tofu box.
+# Cargo unifies this feature across the build graph, so enabling it here covers
+# all pedals and their standalone binaries.
+egui = { version = "0.37", default-features = false, features = ["default_fonts"] }
+nice-plug = "0.4.2"
+nice-plug-egui = "0.6.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

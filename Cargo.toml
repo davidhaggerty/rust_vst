@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/pedal_shared", "crates/dirtbox", "crates/timemachine", "crates/hallpass", "crates/modpod", "crates/filterqueen", "crates/pitchwitch", "crates/dynadesk", "crates/glitchfab", "crates/utilstrip", "crates/dsp_audit", "crates/ui_shots", "xtask"]
+resolver = "2"

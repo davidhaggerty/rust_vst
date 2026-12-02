@@ -1,0 +1,154 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without the leading v (e.g. 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One run at a time per ref: a tag push and a manual dispatch for the same
+# version must never race each other into the upload step.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    env:
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+    runs-on: macos-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Derive version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="${INPUT_VERSION}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "error: version must be X.Y.Z or X.Y.Z-prerelease" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # A dispatch carries no tag in the ref, so check out the tag it is
+      # publishing: artifacts must come from the released commit, never from
+      # whatever the default branch happens to be.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/v{0}', inputs.version) || github.ref }}
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Add universal targets
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Import signing certificate
+        if: env.MACOS_SIGN_IDENTITY != ''
+        env:
+          CERT_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="${RUNNER_TEMP}/signing.keychain-db"
+          printf '%s' "$CERT_P12" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
+          security create-keychain -p actions "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p actions "$keychain"
+          security import "${RUNNER_TEMP}/cert.p12" -k "$keychain" \
+            -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k actions "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" \
+            $(security list-keychains -d user | tr -d '"')
+          rm -f "${RUNNER_TEMP}/cert.p12"
+
+      - name: Bundle plugins (universal)
+        run: ./scripts/bundle.sh --universal
+
+      - name: Sign bundles
+        if: env.MACOS_SIGN_IDENTITY != ''
+        run: ./scripts/sign_release.sh --identity "$MACOS_SIGN_IDENTITY"
+
+      - name: Package release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/package_release.sh --version "$VERSION"
+
+      - name: Notarize and staple
+        if: env.MACOS_SIGN_IDENTITY != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ -z "$APPLE_ID" && -z "$APPLE_TEAM_ID" && -z "$APPLE_APP_PASSWORD" ]]; then
+            echo "No notary credentials configured; leaving the archive signed only."
+            exit 0
+          fi
+          ./scripts/sign_release.sh --identity "$MACOS_SIGN_IDENTITY" --notarize \
+            --zip "dist/rust_vst-${VERSION}-macos-universal.zip"
+          # Stapling rewrote the bundles, so rebuild the archive and sums from
+          # the stapled copies.
+          ./scripts/package_release.sh --version "$VERSION"
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  release:
+    permissions:
+      contents: write
+    needs: build
+    runs-on: macos-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      # Idempotent on purpose: re-running this workflow for an existing tag
+      # replaces the assets instead of dying on "a release with the same tag
+      # name already exists".
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v${VERSION}"
+          zip="dist/rust_vst-${VERSION}-macos-universal.zip"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release ${tag} exists — replacing its assets"
+            gh release upload "$tag" "$zip" dist/SHA256SUMS.txt --clobber
+          else
+            flags=(--verify-tag --generate-notes)
+            if [[ "$VERSION" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" "$zip" dist/SHA256SUMS.txt \
+              --title "rust_vst v${VERSION}" "${flags[@]}"
+          fi

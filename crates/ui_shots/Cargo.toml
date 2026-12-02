@@ -1,0 +1,27 @@
+[package]
+name = "ui_shots"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["David J. Haggerty"]
+description = "Offscreen editor renderer: draws each box's UI to assets/<crate>.png with no window, no GPU and no Screen Recording permission"
+
+[[bin]]
+name = "ui_shots"
+path = "src/main.rs"
+
+[dependencies]
+dirtbox = { path = "../dirtbox" }
+dynadesk = { path = "../dynadesk" }
+filterqueen = { path = "../filterqueen" }
+glitchfab = { path = "../glitchfab" }
+hallpass = { path = "../hallpass" }
+modpod = { path = "../modpod" }
+pitchwitch = { path = "../pitchwitch" }
+timemachine = { path = "../timemachine" }
+utilstrip = { path = "../utilstrip" }
+nice-plug = "0.4.2"
+pedal_shared = { path = "../pedal_shared" }
+# Already in the workspace lock (transitively, via backtrace); used only to
+# deflate the PNG payload, so this adds no new download.
+miniz_oxide = "0.8"

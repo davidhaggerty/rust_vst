@@ -1,0 +1,4 @@
+# House style: keep short struct literals, calls, and match arms on one line.
+# The pedals read as dense parameter tables, so rustfmt's default 18/60-column
+# heuristics break them up for no benefit.
+use_small_heuristics = "Max"

@@ -1,0 +1,21 @@
+/target
+/dist
+/.idea
+/.vscode
+.DS_Store
+assets/.DS_Store
+**/.DS_Store
+*.vst3
+*.component
+*.clap
+*.dylib
+*.so
+*.dll
+*.zip
+.env
+.env.*
+/.zcode
+
+# Untracked working material — plans, audits, investigations
+/docs/scratch/
+/.scratch/

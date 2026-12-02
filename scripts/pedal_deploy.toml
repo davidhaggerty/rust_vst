@@ -1,0 +1,53 @@
+[[pedal]]
+crate = "dirtbox"
+plugin = "DirtBox"
+modes = "Fuzz · Gated Fuzz · Octave · Metal · Overdrive · Boost · Bass Sat · Tube Screamer"
+status = "untested"
+
+[[pedal]]
+crate = "timemachine"
+plugin = "TimeMachine"
+modes = "Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter"
+status = "untested"
+
+[[pedal]]
+crate = "hallpass"
+plugin = "HallPass"
+modes = "Hall · Spring · Plate · Gated · Swell"
+status = "untested"
+
+[[pedal]]
+crate = "modpod"
+plugin = "ModPod"
+modes = "Chorus · Flanger · Phaser · Univibe · Vibrato · Tremolo · Sync Trem · Pan · Wow & Flutter"
+status = "untested"
+
+[[pedal]]
+crate = "filterqueen"
+plugin = "FilterQueen"
+modes = "Auto-Wah · Manual Wah · LFO Filter · Env Filter · Formant · 6-Band · Para-EQ · Tilt"
+status = "untested"
+
+[[pedal]]
+crate = "pitchwitch"
+plugin = "PitchWitch"
+modes = "Shift · Harmonize · Tape-Stop · Bend · Sub-Octave"
+status = "untested"
+
+[[pedal]]
+crate = "dynadesk"
+plugin = "DynamicsDesk"
+modes = "Comp · Opto · Limiter · Gate · Swell"
+status = "untested"
+
+[[pedal]]
+crate = "glitchfab"
+plugin = "GlitchFab"
+modes = "Glitch · BitCrush · Vinyl · Step-Gate · Ring-Mod · Noise · Granular"
+status = "untested"
+
+[[pedal]]
+crate = "utilstrip"
+plugin = "UtilityStrip"
+modes = "Mono · Widen · M/S · Doubler"
+status = "untested"

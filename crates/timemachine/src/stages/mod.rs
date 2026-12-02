@@ -1,0 +1,11 @@
+pub(crate) mod cascade;
+pub(crate) mod delay;
+pub(crate) mod dual;
+pub(crate) mod duck;
+pub(crate) mod dusty;
+pub(crate) mod halo;
+pub(crate) mod hold;
+pub(crate) mod pong;
+pub(crate) mod reverse;
+pub(crate) mod stutter;
+pub(crate) mod tape;

@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "sample_rate": 48000.0,
+  "input_seconds": 1.0,
+  "tail_seconds": 0.5,
+  "entries": {
+    "comp.impulse": {
+      "rms": 0.0035500533,
+      "peak": 0.77777773,
+      "dc": 0.000016203703,
+      "spectral_centroid": 2839.381,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "comp.noise": {
+      "rms": 0.2182161,
+      "peak": 0.771402,
+      "dc": 0.0029844022,
+      "spectral_centroid": 2714.0835,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "comp.sine220": {
+      "rms": 0.24116984,
+      "peak": 0.77463067,
+      "dc": 0.00038503305,
+      "spectral_centroid": 206.75229,
+      "thd": 0.021588368,
+      "tail_seconds": 0.0
+    },
+    "comp.sweep": {
+      "rms": 0.24117967,
+      "peak": 0.76818824,
+      "dc": 0.001350422,
+      "spectral_centroid": 145.8704,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "gate.impulse": {
+      "rms": 0.0035499183,
+      "peak": 0.7777481,
+      "dc": 0.000016203086,
+      "spectral_centroid": 2839.3538,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "gate.noise": {
+      "rms": 0.27584827,
+      "peak": 0.4657944,
+      "dc": 0.0037373696,
+      "spectral_centroid": 2736.7695,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "gate.sine220": {
+      "rms": 0.33523354,
+      "peak": 0.4658108,
+      "dc": -3.7861204e-7,
+      "spectral_centroid": 216.6829,
+      "thd": 0.01883226,
+      "tail_seconds": 0.0
+    },
+    "gate.sweep": {
+      "rms": 0.33524588,
+      "peak": 0.4658108,
+      "dc": 0.0007613604,
+      "spectral_centroid": 171.36362,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "limiter.impulse": {
+      "rms": 0.0035500536,
+      "peak": 0.7777778,
+      "dc": 0.000016203703,
+      "spectral_centroid": 2839.4583,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "limiter.noise": {
+      "rms": 0.49332097,
+      "peak": 0.776705,
+      "dc": 0.006555945,
+      "spectral_centroid": 2694.3552,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "limiter.sine220": {
+      "rms": 0.5840133,
+      "peak": 0.7767231,
+      "dc": -2.4179851e-9,
+      "spectral_centroid": 218.39926,
+      "thd": 0.062522836,
+      "tail_seconds": 0.0
+    },
+    "limiter.sweep": {
+      "rms": 0.5840837,
+      "peak": 0.7767231,
+      "dc": 0.0013858031,
+      "spectral_centroid": 175.51042,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "opto.impulse": {
+      "rms": 0.0035500536,
+      "peak": 0.7777778,
+      "dc": 0.000016203703,
+      "spectral_centroid": 2839.4583,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "opto.noise": {
+      "rms": 0.21049231,
+      "peak": 0.7672981,
+      "dc": 0.0029076901,
+      "spectral_centroid": 2696.5796,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "opto.sine220": {
+      "rms": 0.24544509,
+      "peak": 0.7171741,
+      "dc": 0.0003567052,
+      "spectral_centroid": 205.10788,
+      "thd": 0.01568951,
+      "tail_seconds": 0.0
+    },
+    "opto.sweep": {
+      "rms": 0.24543113,
+      "peak": 0.66397166,
+      "dc": 0.001284867,
+      "spectral_centroid": 153.20055,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "swell.impulse": {
+      "rms": 0.0,
+      "peak": 0.0,
+      "dc": 0.0,
+      "spectral_centroid": 0.0,
+      "thd": 0.0,
+      "tail_seconds": 0.5
+    },
+    "swell.noise": {
+      "rms": 0.08164366,
+      "peak": 0.22828594,
+      "dc": 0.00092572195,
+      "spectral_centroid": 2961.7283,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    },
+    "swell.sine220": {
+      "rms": 0.10263659,
+      "peak": 0.23261467,
+      "dc": -0.0001691661,
+      "spectral_centroid": 227.37798,
+      "thd": 0.007825492,
+      "tail_seconds": 0.0
+    },
+    "swell.sweep": {
+      "rms": 0.10267441,
+      "peak": 0.23274808,
+      "dc": -6.8105106e-7,
+      "spectral_centroid": 243.91086,
+      "thd": 0.0,
+      "tail_seconds": 0.0
+    }
+  }
+}
