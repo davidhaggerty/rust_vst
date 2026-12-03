@@ -13,17 +13,6 @@
 
 use nice_plug::util;
 
-/// Turn a bad host input sample into silence before it reaches stateful DSP
-/// or the dry/bypass path. Finite samples, including hot input, pass unchanged.
-#[inline]
-pub fn finite_audio(sample: f32) -> f32 {
-    if sample.is_finite() {
-        sample
-    } else {
-        0.0
-    }
-}
-
 /// Map a normalized `0..1` tone knob to a cutoff frequency in Hz.
 #[inline]
 pub fn tone_to_cutoff(tone: f32, min_hz: f32, max_hz: f32) -> f32 {

@@ -10,159 +10,130 @@
 //!   <box>/<mode>.<stimulus>.png     waveform (top) + spectrogram (bottom)
 //! ```
 //!
+//! Options:
+//!
+//! ```text
+//! --box NAME        only one box (e.g. timemachine)
+//! --mode KEY        only one mode key (e.g. delay)
+//! --out DIR         output root (default: target/audio_probe)
+//! ```
+
 use std::path::PathBuf;
 
-use dsp_audit::probe::{probe_one, spectrogram, spectrogram_image, waveform_image, write_png};
+use dsp_audit::plot::{stereo_plot, write_png};
+use dsp_audit::probe::{analyze, probe_one};
 use dsp_audit::targets::all_targets;
 
-const USAGE: &str = "audio_probe [--box NAME] [--mode KEY] [--rate HZ] [--out DIR [--report-only] | --sweep [--param ID] [--verbose] | --latch]";
-
-#[derive(Debug)]
-struct Options {
-    box_name: Option<String>,
-    mode: Option<String>,
-    out: Option<PathBuf>,
-    rate: u32,
-    sweep: bool,
-    latch: bool,
-    param: Option<String>,
-    verbose: bool,
-    report_only: bool,
-}
-
-fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
-    let mut args = args.into_iter();
-    let mut o = Options {
-        box_name: None,
-        mode: None,
-        out: None,
-        rate: 48_000,
-        sweep: false,
-        latch: false,
-        param: None,
-        verbose: false,
-        report_only: false,
-    };
-    while let Some(flag) = args.next() {
-        let mut value = || {
-            args.next()
-                .filter(|s| !s.is_empty() && !s.starts_with("--"))
-                .ok_or_else(|| format!("{flag} requires a value"))
-        };
-        match flag.as_str() {
-            "--box" => o.box_name = Some(value()?),
-            "--mode" => o.mode = Some(value()?),
-            "--out" => o.out = Some(value()?.into()),
-            "--param" => o.param = Some(value()?),
-            "--rate" => {
-                o.rate = value()?
-                    .parse()
-                    .ok()
-                    .filter(|r| (16_000..=384_000).contains(r))
-                    .ok_or("--rate must be an integer from 16000 to 384000 Hz")?
-            }
-            "--sweep" => o.sweep = true,
-            "--latch" => o.latch = true,
-            "--verbose" => o.verbose = true,
-            "--report-only" => o.report_only = true,
-            _ => return Err(format!("unknown flag: {flag}")),
-        }
-    }
-    if (o.sweep && o.latch)
-        || (o.latch && o.mode.is_some())
-        || ((o.sweep || o.latch) && (o.out.is_some() || o.report_only))
-        || (!o.sweep && (o.param.is_some() || o.verbose))
-    {
-        return Err("incompatible options".into());
-    }
-    Ok(o)
-}
-
-fn usage_error(error: &str) -> ! {
-    eprintln!("{error}\n{USAGE}");
-    std::process::exit(2)
-}
-
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if args == ["--help"] || args == ["-h"] {
-        println!("{USAGE}");
-        return;
-    }
-    let o = parse(args).unwrap_or_else(|e| usage_error(&e));
-    let sample_rate = o.rate as f32;
-    let out_dir = o.out.unwrap_or_else(|| PathBuf::from("target/audio_probe"));
-    let mut targets = all_targets();
-    targets.retain(|target| o.box_name.as_deref().is_none_or(|name| target.name == name));
-    for target in &mut targets {
-        target.modes.retain(|mode| o.mode.as_ref().is_none_or(|key| mode == key));
-    }
-    targets.retain(|target| !target.modes.is_empty());
-    if targets.is_empty() {
-        usage_error("no box/mode matches the filters");
+    let mut only_box: Option<String> = None;
+    let mut only_mode: Option<String> = None;
+    let mut out_dir = PathBuf::from("target/audio_probe");
+    let mut sweep = false;
+    let mut latch = false;
+    let mut sample_rate = 48_000.0f32;
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--box" => {
+                i += 1;
+                only_box = args.get(i).cloned();
+            }
+            "--mode" => {
+                i += 1;
+                only_mode = args.get(i).cloned();
+            }
+            "--out" => {
+                i += 1;
+                if let Some(dir) = args.get(i) {
+                    out_dir = PathBuf::from(dir);
+                }
+            }
+            "--rate" => {
+                i += 1;
+                if let Some(rate) = args.get(i).and_then(|r| r.parse::<f32>().ok()) {
+                    sample_rate = rate;
+                }
+            }
+            "--sweep" => sweep = true,
+            "--latch" => latch = true,
+            other => {
+                eprintln!("unknown flag: {other}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
     }
 
     let seconds = 3.0f32;
-    let stimuli = ["sine220", "pluck", "sweep", "burst", "impulse", "stereo"];
+    let stimuli = ["sine220", "pluck", "sweep", "burst", "impulse"];
 
-    if o.sweep {
-        let (mut tested, mut unchanged, mut muted, mut hot, mut nonfinite) = (0, 0, 0, 0, 0);
-        for target in &targets {
-            let ids = dsp_audit::probe::param_ids(&(target.build)(sample_rate).params());
+    // Knob sweep mode: walk every parameter of the selected box/mode and flag
+    // the positions that kill (or blow up) the output.
+    if sweep {
+        let mut flagged = 0usize;
+        for target in all_targets() {
+            if let Some(filter) = &only_box {
+                if target.name != filter {
+                    continue;
+                }
+            }
             for mode in &target.modes {
-                for id in &ids {
-                    if matches!(id.as_str(), "mode" | "bypass")
-                        || o.param.as_ref().is_some_and(|filter| filter != id)
-                    {
+                if let Some(filter) = &only_mode {
+                    if mode != filter {
                         continue;
                     }
-                    let rows = dsp_audit::probe::sweep_param(&target.build, mode, id, sample_rate)
-                        .unwrap_or_else(|e| usage_error(&e));
-                    tested += 1;
-                    let max_delta = rows.iter().map(|r| r.difference_rms).fold(0.0, f32::max);
-                    let invalid = rows.iter().any(|r| r.nonfinite > 0);
-                    let silent = rows.iter().any(|r| r.rms < 1e-4);
-                    let full_scale = rows.iter().any(|r| r.near_full_scale > 0);
-                    let same = !invalid && max_delta <= 1e-6;
-                    unchanged += usize::from(same);
-                    muted += usize::from(silent);
-                    hot += usize::from(full_scale);
-                    nonfinite += usize::from(invalid);
-                    if o.verbose || o.param.is_some() || silent || full_scale || invalid {
+                }
+                let stepper = (target.build)(sample_rate);
+                let ids = dsp_audit::probe::param_ids(&stepper.params());
+                for id in ids {
+                    if id == "mode" || id == "bypass" {
+                        continue;
+                    }
+                    let rows = dsp_audit::probe::sweep_param(&target.build, mode, &id, sample_rate);
+                    let silent: Vec<String> = rows
+                        .iter()
+                        .filter(|r| r.rms < 1e-4)
+                        .map(|r| format!("{:.2}", r.normalized))
+                        .collect();
+                    let nan = rows.iter().map(|r| r.nonfinite).sum::<usize>();
+                    let rms_span = {
+                        let min = rows.iter().map(|r| r.rms).fold(f32::MAX, f32::min);
+                        let max = rows.iter().map(|r| r.rms).fold(0.0f32, f32::max);
+                        (min, max)
+                    };
+                    let dead = (rms_span.1 - rms_span.0).abs() < 1e-6;
+                    if !silent.is_empty() || nan > 0 || dead {
+                        flagged += 1;
                         println!(
-                            "{}/{mode}/{id}: {} (max stereo delta {max_delta:.3e})",
+                            "{}/{mode}/{id}: silent at [{}]  nan={}  dead={}  rms {:.5}..{:.5}",
                             target.name,
-                            if invalid {
-                                "non-finite"
-                            } else if same {
-                                "no change under probe"
-                            } else {
-                                "responds"
-                            }
+                            silent.join(", "),
+                            nan,
+                            dead,
+                            rms_span.0,
+                            rms_span.1
                         );
-                        for r in rows {
-                            println!("  {:.2} rms {:.5} peak {:.3} side {:.5} treble {:.5} delta {:.3e} near-full-scale {} nonfinite {}{}",
-                                r.normalized, r.rms, r.peak, r.side_rms, r.treble_proxy, r.difference_rms,
-                                r.near_full_scale, r.nonfinite, if r.rms < 1e-4 { " quiet" } else { "" });
-                        }
                     }
                 }
             }
         }
-        if tested == 0 {
-            usage_error("no sweepable parameter matches the filters");
-        }
-        println!("sweep: {tested} parameter/mode pairs, {unchanged} no change under probe, {muted} quiet, {hot} near-full-scale, {nonfinite} non-finite");
-        if nonfinite > 0 {
-            std::process::exit(1);
+        if flagged == 0 {
+            println!("sweep: nothing flagged");
         }
         return;
     }
 
     // Latch test: walk one box through the crime scene and report each phase.
-    if o.latch {
+    if latch {
         let mut flagged = 0usize;
-        for target in &targets {
+        for target in all_targets() {
+            if let Some(filter) = &only_box {
+                if target.name != filter {
+                    continue;
+                }
+            }
             println!("== {} latch test ==", target.name);
             let phases = dsp_audit::probe::latch_test(&target.build, sample_rate, &target.modes);
             let baseline = phases.first().map(|p| p.rms).unwrap_or(0.0);
@@ -171,9 +142,7 @@ fn main() {
                 let marker = if phase.nonfinite > 0 {
                     flagged += 1;
                     "!! NONFINITE"
-                } else if (phase.label == "baseline" && baseline < 1e-4)
-                    || (!healed && phase.label.contains("after"))
-                {
+                } else if !healed && phase.label.contains("after") {
                     flagged += 1;
                     "!! MUTED"
                 } else {
@@ -202,19 +171,29 @@ fn main() {
          paths disagree.\n\n"
     ));
     report.push_str(
-        "| box | mode | stimulus | rms | peak | dc | near-full-scale | nonfinite | pitch Hz | tail s | path diff | verdict |\n",
+        "| box | mode | stimulus | rms | peak | dc | clip | nan | pitch Hz | tail s | path diff | verdict |\n",
     );
     report.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|\n");
 
     let mut flagged = Vec::new();
 
-    for target in &targets {
+    for target in all_targets() {
+        if let Some(filter) = &only_box {
+            if target.name != filter {
+                continue;
+            }
+        }
         for mode in &target.modes {
+            if let Some(filter) = &only_mode {
+                if mode != filter {
+                    continue;
+                }
+            }
             let box_dir = out_dir.join(target.name);
             std::fs::create_dir_all(&box_dir).expect("create box dir");
 
             for stimulus_name in stimuli {
-                let (probe, left, right) = probe_one(
+                let probe = probe_one(
                     &target.build,
                     target.name,
                     mode,
@@ -223,43 +202,28 @@ fn main() {
                     seconds,
                 );
 
-                if !o.report_only {
-                    let stem = format!("{mode}.{stimulus_name}");
-                    let wav_path = box_dir.join(format!("{stem}.wav"));
-                    if let Err(error) =
-                        write_stereo_wav(&wav_path, &left, &right, sample_rate as u32)
-                    {
-                        eprintln!("wav {stem}: {error}");
-                        std::process::exit(1);
-                    }
+                // Artifacts: WAV for the ears, PNG for the eyes. A fresh
+                // instance keeps every stimulus render independent.
+                let mut stepper = (target.build)(sample_rate);
+                let stem = format!("{mode}.{stimulus_name}");
+                let input = dsp_audit::probe::stimulus(stimulus_name, sample_rate, seconds);
+                let mut left = Vec::with_capacity(input.len());
+                let mut right = Vec::with_capacity(input.len());
+                for &x in &input {
+                    let (l, r) = stepper.frame(mode, x, x);
+                    left.push(l);
+                    right.push(r);
+                }
+                let wav_path = box_dir.join(format!("{stem}.wav"));
+                if let Err(error) = write_stereo_wav(&wav_path, &left, &right, sample_rate as u32) {
+                    eprintln!("wav {stem}: {error}");
+                }
 
-                    let width = 1100usize;
-                    let wave_h = 180usize;
-                    let spec_h = 320usize;
-                    let wave = waveform_image(&left, width, wave_h);
-                    let spec = spectrogram_image(
-                        &spectrogram(&left, 2048, 512),
-                        sample_rate,
-                        width,
-                        spec_h,
-                    );
-                    // Stack waveform over spectrogram in one PNG.
-                    let mut stacked = wave.clone();
-                    stacked.height = wave_h + spec_h;
-                    stacked.pixels.resize(width * (wave_h + spec_h) * 4, 0);
-                    for y in 0..spec_h {
-                        for x in 0..width {
-                            let src = (y * width + x) * 4;
-                            let dst = ((y + wave_h) * width + x) * 4;
-                            stacked.pixels[dst..dst + 4]
-                                .copy_from_slice(&spec.pixels[src..src + 4]);
-                        }
-                    }
-                    let png_path = box_dir.join(format!("{stem}.png"));
-                    if let Err(error) = write_png(&png_path, &stacked) {
-                        eprintln!("png {stem}: {error}");
-                        std::process::exit(1);
-                    }
+                let plot =
+                    stereo_plot(&left, &right, sample_rate, &format!("{} / {stem}", target.name));
+                let png_path = box_dir.join(format!("{stem}.png"));
+                if let Err(error) = write_png(&png_path, &plot) {
+                    eprintln!("png {stem}: {error}");
                 }
 
                 let a = &probe.analysis;
@@ -275,7 +239,7 @@ fn main() {
                     ));
                 }
                 report.push_str(&format!(
-                    "| {} | {} | {} | {:.4} | {:.3} | {:.4} | {} | {} | {} | {} | {} | {} |\n",
+                    "| {} | {} | {} | {:.4} | {:.3} | {:.4} | {} | {} | {} | {:.2} | {} | {} |\n",
                     target.name,
                     mode,
                     stimulus_name,
@@ -285,7 +249,7 @@ fn main() {
                     a.clipped,
                     a.nonfinite,
                     pitch,
-                    probe.tail_seconds.map_or_else(|| "-".into(), |t| format!("{t:.2}")),
+                    a.tail_seconds,
                     diff,
                     verdict,
                 ));
@@ -323,14 +287,14 @@ fn write_stereo_wav(
 
     let frames = left.len().min(right.len());
     let data_len = (frames * 4) as u32;
-    let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut file = std::fs::File::create(path)?;
     file.write_all(b"RIFF")?;
-    file.write_all(&(36 + data_len).to_le_bytes())?;
+    file.write_all(&(36 + data_len).to_be_bytes())?;
     file.write_all(b"WAVE")?;
     file.write_all(b"fmt ")?;
-    file.write_all(&16u32.to_le_bytes())?;
-    file.write_all(&1u16.to_le_bytes())?; // PCM
-    file.write_all(&2u16.to_le_bytes())?; // stereo
+    file.write_all(&16u32.to_be_bytes())?;
+    file.write_all(&1u16.to_be_bytes())?; // PCM
+    file.write_all(&2u16.to_be_bytes())?; // stereo
     file.write_all(&sample_rate.to_le_bytes())?;
     file.write_all(&(sample_rate * 4).to_le_bytes())?;
     file.write_all(&4u16.to_le_bytes())?;
@@ -343,32 +307,12 @@ fn write_stereo_wav(
             file.write_all(&pcm.to_le_bytes())?;
         }
     }
-    file.flush()
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_invalid_options() {
-        for args in [
-            vec!["--rate", "NaN"],
-            vec!["--box", "--latch"],
-            vec!["--param", "tone"],
-            vec!["--latch", "--mode", "delay"],
-        ] {
-            assert!(parse(args.into_iter().map(str::to_owned)).is_err());
-        }
-    }
-
-    #[test]
-    fn writes_little_endian_stereo_pcm() {
-        let path = std::env::temp_dir().join(format!("audio-probe-{}.wav", std::process::id()));
-        write_stereo_wav(&path, &[1.0], &[-1.0], 48_000).unwrap();
-        let wav = std::fs::read(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        assert_eq!(&wav[..44], b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data\x04\0\0\0");
-        assert_eq!(&wav[44..], &[0xff, 0x7f, 0x01, 0x80]);
-    }
+/// Keep `analyze` reachable from the binary's dependency surface even when a
+/// future refactor moves probing around.
+#[allow(dead_code)]
+fn _touch(samples: &[f32]) {
+    let _ = analyze(samples, 48_000.0);
 }

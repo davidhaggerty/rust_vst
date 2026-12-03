@@ -777,8 +777,8 @@ impl Plugin for TimeMachine {
                 let n = channels[0].len().min(channels[1].len());
                 let (rows_l, rows_r) = channels.split_at_mut(1);
                 for (l_s, r_s) in rows_l[0].iter_mut().zip(rows_r[0].iter_mut()).take(n) {
-                    let l_in = pedal_shared::finite_audio(*l_s);
-                    let r_in = pedal_shared::finite_audio(*r_s);
+                    let l_in = *l_s;
+                    let r_in = *r_s;
                     let (l_wet, r_wet) = self.process_stereo(mode, l_in, r_in);
                     let fade = self.fade_step(bypassed);
                     *l_s = Self::mix(l_in, l_wet, fade);
@@ -790,7 +790,7 @@ impl Plugin for TimeMachine {
 
         for (channel_idx, channel) in buffer.as_slice().iter_mut().enumerate().take(MAX_CHANNELS) {
             for sample in channel.iter_mut() {
-                let input = pedal_shared::finite_audio(*sample);
+                let input = *sample;
                 let wet = self.process_one(input, channel_idx);
                 let fade = self.fade_step(bypassed);
                 *sample = Self::mix(input, wet, fade);

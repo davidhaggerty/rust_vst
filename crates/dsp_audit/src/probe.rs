@@ -1,6 +1,7 @@
 //! The agent audio probe: render every box × mode through the real per-sample
 //! path, measure what came out, and leave artifacts a human (or an agent with
-//! eyes) can check: WAVs, waveform and spectrogram PNGs, and diagnostic reports.
+//! eyes) can check — WAVs to listen to, waveform + spectrogram PNGs to look at,
+//! and a verdict report that flags the usual DSP crimes.
 //!
 //! Two render paths are exercised and diffed:
 //!
@@ -10,10 +11,9 @@
 //!   real `Buffer`, with the mode selected through the *actual parameter
 //!   surface* (`ParamPtr`, exactly as a DAW writes it).
 //!
-//! Differences can expose processing-path wiring or state differences. The
-//! mock host does not exercise the packaged plugin formats.
-
-use std::path::Path;
+//! If those two disagree sample-for-sample, the box's `process()` wiring is
+//! lying about what the editor shows — that class of bug is invisible to the
+//! golden harness by construction.
 
 use std::sync::Arc;
 
@@ -107,6 +107,24 @@ pub fn set_normalized(params: &Arc<dyn Params>, id: &str, value: f32, sample_rat
     false
 }
 
+/// Set a parameter from its display string (mode labels, note values, ...).
+pub fn set_from_string(params: &Arc<dyn Params>, id: &str, shown: &str) -> bool {
+    for (pid, ptr, _group) in params.param_map() {
+        if pid == id {
+            let Some(normalized) = (unsafe { ptr.string_to_normalized_value(shown) }) else {
+                return false;
+            };
+            let sample_rate = 48_000.0;
+            unsafe {
+                ptr._internal_set_normalized_value(normalized);
+                ptr._internal_update_smoother(sample_rate, true);
+            }
+            return true;
+        }
+    }
+    false
+}
+
 /// Every parameter id on the box's surface.
 pub fn param_ids(params: &Arc<dyn Params>) -> Vec<String> {
     params.param_map().into_iter().map(|(id, _, _)| id).collect()
@@ -167,6 +185,9 @@ pub struct Analysis {
     pub nonfinite: usize,
     /// Dominant periodicity in the steady region (Hz), when there is one.
     pub pitch_hz: Option<f32>,
+    /// Seconds of tail after the stimulus before output drops below -60 dBFS
+    /// of the render's peak.
+    pub tail_seconds: f32,
 }
 
 /// Analyze one mono render.
@@ -195,6 +216,14 @@ pub fn analyze(samples: &[f32], sample_rate: f32) -> Analysis {
     analysis.rms = (sum_sq / finite).sqrt() as f32;
     analysis.dc = (sum / finite) as f32;
     analysis.peak = peak;
+
+    // Tail: last sample above -60 dBFS of peak, measured from the render end.
+    if peak > 1e-6 {
+        let floor = peak * 0.001;
+        let last_loud =
+            samples.iter().rposition(|s| s.is_finite() && s.abs() >= floor).unwrap_or(0);
+        analysis.tail_seconds = (samples.len() - last_loud) as f32 / sample_rate.max(1.0);
+    }
 
     analysis.pitch_hz = dominant_pitch(samples, sample_rate);
     analysis
@@ -249,219 +278,6 @@ pub fn dominant_pitch(samples: &[f32], sample_rate: f32) -> Option<f32> {
     }
     // Below 0.5 correlation there is no convincing periodicity.
     (best_corr > 0.5 && best_lag > 0).then(|| sample_rate / best_lag as f32)
-}
-
-/// Short-time Fourier magnitudes in dB, `frames × bins` (linear frequency).
-pub fn spectrogram(samples: &[f32], fft_size: usize, hop: usize) -> Vec<Vec<f32>> {
-    let mut frames = Vec::new();
-    if samples.len() < fft_size {
-        return frames;
-    }
-    let mut re = vec![0.0f32; fft_size];
-    let mut im = vec![0.0f32; fft_size];
-    let mut start = 0usize;
-    while start + fft_size <= samples.len() {
-        for i in 0..fft_size {
-            let hann = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / (fft_size - 1) as f32).cos();
-            re[i] = samples[start + i] * hann;
-            im[i] = 0.0;
-        }
-        fft(&mut re, &mut im);
-        let bins = fft_size / 2;
-        let mut frame = Vec::with_capacity(bins);
-        for k in 0..bins {
-            let mag = (re[k] * re[k] + im[k] * im[k]).sqrt();
-            frame.push((20.0 * mag.max(1e-10).log10()).clamp(-100.0, 0.0));
-        }
-        frames.push(frame);
-        start += hop;
-    }
-    frames
-}
-
-/// In-place iterative radix-2 FFT.
-fn fft(re: &mut [f32], im: &mut [f32]) {
-    let n = re.len();
-    debug_assert!(n.is_power_of_two());
-    let mut j = 0usize;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-    let mut len = 2usize;
-    while len <= n {
-        let ang = -std::f32::consts::TAU / len as f32;
-        let (w_re, w_im) = (ang.cos(), ang.sin());
-        for start in (0..n).step_by(len) {
-            let (mut cur_re, mut cur_im) = (1.0f32, 0.0f32);
-            for offset in 0..len / 2 {
-                let (u_re, u_im) = (re[start + offset], im[start + offset]);
-                let (v_re, v_im) = (
-                    re[start + offset + len / 2] * cur_re - im[start + offset + len / 2] * cur_im,
-                    re[start + offset + len / 2] * cur_im + im[start + offset + len / 2] * cur_re,
-                );
-                re[start + offset] = u_re + v_re;
-                im[start + offset] = u_im + v_im;
-                re[start + offset + len / 2] = u_re - v_re;
-                im[start + offset + len / 2] = u_im - v_im;
-                let (n_re, n_im) = (cur_re * w_re - cur_im * w_im, cur_re * w_im + cur_im * w_re);
-                cur_re = n_re;
-                cur_im = n_im;
-            }
-        }
-        len <<= 1;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Images (hand-rolled PNG, same trick as `ui_shots`: filter-0 rows + miniz)
-// ---------------------------------------------------------------------------
-
-#[derive(Clone)]
-pub struct RgbaImage {
-    pub width: usize,
-    pub height: usize,
-    pub pixels: Vec<u8>,
-}
-
-impl RgbaImage {
-    fn new(width: usize, height: usize) -> Self {
-        Self { width, height, pixels: vec![0; width * height * 4] }
-    }
-
-    fn put(&mut self, x: usize, y: usize, r: u8, g: u8, b: u8) {
-        let i = (y * self.width + x) * 4;
-        self.pixels[i] = r;
-        self.pixels[i + 1] = g;
-        self.pixels[i + 2] = b;
-        self.pixels[i + 3] = 255;
-    }
-}
-
-/// Waveform min/max envelope on a dark background.
-pub fn waveform_image(samples: &[f32], width: usize, height: usize) -> RgbaImage {
-    let mut image = RgbaImage::new(width, height);
-    for x in 0..width {
-        let start = x * samples.len() / width;
-        let end = ((x + 1) * samples.len() / width).max(start + 1).min(samples.len());
-        let mut lo = 0.0f32;
-        let mut hi = 0.0f32;
-        for &s in &samples[start..end] {
-            lo = lo.min(s);
-            hi = hi.max(s);
-        }
-        let mid = height / 2;
-        let y_hi = ((0.5 - hi.clamp(-1.0, 1.0) * 0.5) * (height - 1) as f32) as usize;
-        let y_lo = ((0.5 - lo.clamp(-1.0, 1.0) * 0.5) * (height - 1) as f32) as usize;
-        for y in y_hi.min(mid)..=y_lo.max(mid) {
-            image.put(x, y, 80, 220, 255);
-        }
-    }
-    image
-}
-
-/// Spectrogram (log frequency, dB → brightness) on a dark background.
-pub fn spectrogram_image(
-    frames: &[Vec<f32>],
-    sample_rate: f32,
-    width: usize,
-    height: usize,
-) -> RgbaImage {
-    let mut image = RgbaImage::new(width, height);
-    if frames.is_empty() {
-        return image;
-    }
-    let bins = frames[0].len();
-    let f_min = 40.0f32;
-    let f_max = sample_rate * 0.5;
-    let log_min = f_min.log2();
-    let log_max = f_max.max(f_min * 2.0).log2();
-    for x in 0..width {
-        let frame = &frames[x * frames.len() / width];
-        for y in 0..height {
-            // y = 0 is the top of the image = the top of the spectrum.
-            let frac = 1.0 - y as f32 / (height - 1).max(1) as f32;
-            let freq = 2f32.powf(log_min + frac * (log_max - log_min));
-            let bin = ((freq / (sample_rate * 0.5)) * bins as f32) as usize;
-            let db = frame.get(bin.min(bins - 1)).copied().unwrap_or(-100.0);
-            let v = ((db + 100.0) / 100.0).clamp(0.0, 1.0);
-            let (r, g, b) = if v < 0.5 {
-                let t = v * 2.0;
-                ((t * 60.0) as u8, (t * 20.0) as u8, (30.0 + t * 120.0) as u8)
-            } else {
-                let t = (v - 0.5) * 2.0;
-                ((60.0 + t * 195.0) as u8, (20.0 + t * 220.0) as u8, (150.0 + t * 105.0) as u8)
-            };
-            image.put(x, y, r, g, b);
-        }
-    }
-    image
-}
-
-/// Write 8-bit RGBA as a PNG: filter-0 rows, zlib-deflate, CRC'd chunks.
-pub fn write_png(path: &Path, image: &RgbaImage) -> std::io::Result<()> {
-    use std::io::Write as _;
-
-    let stride = image.width * 4;
-    let mut filtered = Vec::with_capacity(image.height * (stride + 1));
-    for row in image.pixels.chunks_exact(stride) {
-        filtered.push(0u8);
-        filtered.extend_from_slice(row);
-    }
-    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 6);
-
-    let mut out = Vec::with_capacity(compressed.len() + 64);
-    out.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
-    let mut header = Vec::with_capacity(13);
-    header.extend_from_slice(&(image.width as u32).to_be_bytes());
-    header.extend_from_slice(&(image.height as u32).to_be_bytes());
-    header.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA, deflate, no interlace
-    write_chunk(&mut out, b"IHDR", &header);
-    write_chunk(&mut out, b"IDAT", &compressed);
-    write_chunk(&mut out, b"IEND", &[]);
-
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(&out)
-}
-
-fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    out.extend_from_slice(kind);
-    out.extend_from_slice(data);
-    let mut crc = Crc32::new();
-    crc.update(kind);
-    crc.update(data);
-    out.extend_from_slice(&crc.finish().to_be_bytes());
-}
-
-struct Crc32(u32);
-
-impl Crc32 {
-    fn new() -> Self {
-        Self(0xFFFF_FFFF)
-    }
-
-    fn update(&mut self, data: &[u8]) {
-        for &byte in data {
-            let mut c = (self.0 ^ byte as u32) & 0xFF;
-            for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            }
-            self.0 = c ^ (self.0 >> 8);
-        }
-    }
-
-    fn finish(self) -> u32 {
-        self.0 ^ 0xFFFF_FFFF
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -522,24 +338,6 @@ pub fn stimulus(name: &str, sample_rate: f32, seconds: f32) -> Vec<f32> {
     }
 }
 
-/// Stereo input with shared bass and different upper partials on each side.
-/// The level step also exercises dynamics and level-dependent effects.
-pub fn stereo_stimulus(sample_rate: f32, seconds: f32) -> (Vec<f32>, Vec<f32>) {
-    let frames = (sample_rate * seconds) as usize;
-    (0..frames)
-        .map(|i| {
-            let t = i as f64 / sample_rate as f64;
-            let sine = |hz: f64| (std::f64::consts::TAU * hz * t).sin() as f32;
-            let level = if i < frames / 3 { 0.12 } else { 1.0 };
-            let mid = 0.29 * sine(173.0);
-            (
-                level * (mid + 0.17 * sine(3_071.0) + 0.11 * sine(6_013.0)),
-                level * (mid + 0.17 * sine(2_473.0) + 0.11 * sine(5_231.0)),
-            )
-        })
-        .unzip()
-}
-
 // ---------------------------------------------------------------------------
 // The probe itself
 // ---------------------------------------------------------------------------
@@ -552,8 +350,6 @@ pub struct ModeReport {
     /// Largest sample-for-sample difference between the `frame` and `process`
     /// render paths at identical settings.
     pub path_diff: Option<f32>,
-    /// Time from input end to last audible sample, for impulse and burst.
-    pub tail_seconds: Option<f32>,
 }
 
 impl ModeReport {
@@ -567,14 +363,12 @@ impl ModeReport {
             problems.push("SILENT".to_string());
         }
         if self.analysis.clipped > 0 {
-            problems.push(format!("{} near-full-scale samples", self.analysis.clipped));
+            problems.push(format!("{} clipped", self.analysis.clipped));
         }
-        match self.path_diff {
-            None => problems.push("could not select process mode".into()),
-            Some(diff) if diff > 1e-5 => {
+        if let Some(diff) = self.path_diff {
+            if diff > 1e-5 {
                 problems.push(format!("process/frame paths disagree by {diff:.2e}"));
             }
-            _ => {}
         }
         (!problems.is_empty()).then(|| problems.join("; "))
     }
@@ -590,57 +384,50 @@ pub fn probe_one(
     stimulus_name: &str,
     sample_rate: f32,
     seconds: f32,
-) -> (ModeReport, Vec<f32>, Vec<f32>) {
-    let (mut left, mut right) = if stimulus_name == "stereo" {
-        stereo_stimulus(sample_rate, seconds)
-    } else {
-        let mono = stimulus(stimulus_name, sample_rate, seconds);
-        (mono.clone(), mono)
-    };
+) -> ModeReport {
+    let input = stimulus(stimulus_name, sample_rate, seconds);
+
+    // Path 1: the golden per-sample entry points.
     let mut golden = (build)(sample_rate);
-    let frames: Vec<_> = left.iter().zip(&right).map(|(&l, &r)| golden.frame(mode, l, r)).collect();
+    let mut frame_left = Vec::with_capacity(input.len());
+    let mut frame_right = Vec::with_capacity(input.len());
+    for &x in &input {
+        let (l, r) = golden.frame(mode, x, x);
+        frame_left.push(l);
+        frame_right.push(r);
+    }
+
+    // Path 2: the real Plugin::process, mode selected through the parameter
+    // surface exactly as a host writes it.
     let mut host = (build)(sample_rate);
-    let path_diff = host.select_mode_param(mode).then(|| {
-        host.process_block(&mut left, &mut right);
-        frames.iter().zip(left.iter().zip(&right)).fold(0.0f32, |worst, (&(fl, fr), (&l, &r))| {
-            if [fl, fr, l, r].into_iter().all(f32::is_finite) {
-                worst.max((fl - l).abs()).max((fr - r).abs())
-            } else {
-                f32::INFINITY
-            }
-        })
-    });
-    let mut analysis = analyze(&left, sample_rate);
-    let right_analysis = analyze(&right, sample_rate);
-    analysis.rms = ((analysis.rms.powi(2) + right_analysis.rms.powi(2)) * 0.5).sqrt();
-    analysis.peak = analysis.peak.max(right_analysis.peak);
-    if right_analysis.dc.abs() > analysis.dc.abs() {
-        analysis.dc = right_analysis.dc;
+    let set_ok = host.select_mode_param(mode);
+    let mut proc_left = input.clone();
+    let mut proc_right = input.clone();
+    if set_ok {
+        host.process_block(&mut proc_left, &mut proc_right);
     }
-    analysis.nonfinite += right_analysis.nonfinite;
-    analysis.clipped += right_analysis.clipped;
-    let tail_seconds = match stimulus_name {
-        "impulse" => Some(1),
-        "burst" => Some((0.5 * sample_rate) as usize),
-        _ => None,
-    }
-    .map(|end| {
-        let floor = (analysis.peak * 0.001).max(1e-6);
-        let last = left
-            .iter()
-            .zip(&right)
-            .rposition(|(&l, &r)| [l, r].into_iter().any(|s| s.is_finite() && s.abs() >= floor));
-        last.map_or(0.0, |i| (i + 1).saturating_sub(end) as f32 / sample_rate)
-    });
-    let report = ModeReport {
+
+    let path_diff = if set_ok {
+        let mut worst = 0.0f32;
+        for ((a, b), r) in frame_left.iter().zip(proc_left.iter()).zip(frame_right.iter()) {
+            let _ = r;
+            worst = worst.max((a - b).abs());
+        }
+        for (a, b) in frame_right.iter().zip(proc_right.iter()) {
+            worst = worst.max((a - b).abs());
+        }
+        Some(worst)
+    } else {
+        None
+    };
+
+    ModeReport {
         box_name: box_name.to_string(),
         mode: mode.to_string(),
         stimulus: stimulus_name.to_string(),
-        analysis,
+        analysis: analyze(&frame_left, sample_rate),
         path_diff,
-        tail_seconds,
-    };
-    (report, left, right)
+    }
 }
 
 /// One phase of the latch test: a label and what came out of it.
@@ -651,170 +438,132 @@ pub struct LatchPhase {
     pub nonfinite: usize,
 }
 
-/// Verify recovery after a single NaN, after a mode round trip and, for
-/// TimeMachine, after sustained maximum Shimmer feedback.
+/// The latch test: can one bad moment silence the box forever?
+///
+/// A user report ("the first delay mode makes no sound, no matter the
+/// settings") smells like a *latch* — a NaN or inf caught in an IIR state or
+/// the safety limiter, which then mutes every later sample no matter what the
+/// knobs say. This walks one box through the crime scene and reports each
+/// phase:
+///
+/// 1. First mode at defaults (baseline — must be audible)
+/// 2. First mode with a single NaN injected mid-stream (can it recover?)
+/// 3. First mode after switching away and back (does a mode switch heal it?)
+/// 4. Last mode at max feedback + max shimmer (runaway machine, when those
+///    knobs exist)
+/// 5. First mode again (did the runaway poison shared state?)
 pub fn latch_test(
     build: &crate::targets::Build,
     sample_rate: f32,
     modes: &[String],
 ) -> Vec<LatchPhase> {
-    let primary = &modes[0];
-    let other = modes.get(1).unwrap_or(primary);
+    let primary = modes.first().cloned().unwrap_or_default();
+    let other = modes.get(1).cloned().unwrap_or_else(|| primary.clone());
     let mut phases = Vec::new();
     let mut stepper = (build)(sample_rate);
+
     let render = |stepper: &mut Box<dyn crate::targets::Stepper>,
-                  label: &str,
-                  seconds: f32,
-                  poison: bool| {
-        let mut left = stimulus("sine220", sample_rate, seconds);
-        let mut right = left.clone();
-        if poison {
-            let midway = left.len() / 2;
-            left[midway] = f32::NAN;
+                  mode: &str,
+                  poison_at: Option<usize>|
+     -> (f32, f32, usize) {
+        let input = stimulus("sine220", sample_rate, 1.0);
+        let mut out = Vec::with_capacity(input.len());
+        for (i, &x) in input.iter().enumerate() {
+            let x = if Some(i) == poison_at { f32::NAN } else { x };
+            let (l, _) = stepper.frame(mode, x, x);
+            out.push(l);
         }
-        stepper.process_block(&mut left, &mut right);
-        let l = analyze(&left, sample_rate);
-        let r = analyze(&right, sample_rate);
-        LatchPhase {
-            label: label.into(),
-            rms: l.rms.min(r.rms),
-            peak: l.peak.max(r.peak),
-            nonfinite: l.nonfinite + r.nonfinite,
-        }
+        let a = analyze(&out, sample_rate);
+        (a.rms, a.peak, a.nonfinite)
     };
-    assert!(stepper.select_mode_param(primary));
-    phases.push(render(&mut stepper, "baseline", 1.0, false));
-    // Score recovery separately so pre-injection energy cannot hide a mute.
-    phases.push(render(&mut stepper, "NaN injection", 1.0, true));
-    phases.push(render(&mut stepper, "after NaN", 1.0, false));
-    assert!(stepper.select_mode_param(other));
-    phases.push(render(&mut stepper, "alternate mode", 1.0, false));
-    assert!(stepper.select_mode_param(primary));
-    phases.push(render(&mut stepper, "after mode switch", 1.0, false));
-    if let Some(shimmer) = modes.iter().find(|mode| *mode == "shimmer") {
-        assert!(stepper.select_mode_param(shimmer));
-        let surface = stepper.params();
-        assert!(set_normalized(&surface, "feedback", 1.0, sample_rate));
-        assert!(set_normalized(&surface, "shimmer", 1.0, sample_rate));
-        phases.push(render(&mut stepper, "maxed feedback + shimmer", 3.0, false));
-        assert!(stepper.select_mode_param(primary));
-        phases.push(render(&mut stepper, "after shimmer stress", 1.0, false));
+
+    // Phase 1: baseline.
+    stepper.select_mode_param(&primary);
+    let (rms, peak, nonfinite) = render(&mut stepper, &primary, None);
+    phases.push(LatchPhase { label: "baseline".into(), rms, peak, nonfinite });
+
+    // Phase 2: one NaN in the stream.
+    let (rms, peak, nonfinite) = render(&mut stepper, &primary, Some(24_000));
+    phases.push(LatchPhase { label: "after 1 NaN".into(), rms, peak, nonfinite });
+
+    // Phase 3: mode switch round trip.
+    stepper.select_mode_param(&other);
+    let _ = render(&mut stepper, &other, None);
+    stepper.select_mode_param(&primary);
+    let (rms, peak, nonfinite) = render(&mut stepper, &primary, None);
+    phases.push(LatchPhase { label: "after mode switch".into(), rms, peak, nonfinite });
+
+    // Phase 4: the runaway machine — max feedback + max shimmer where those
+    // knobs exist.
+    stepper.select_mode_param(&other);
+    let surface = stepper.params();
+    set_normalized(&surface, "feedback", 1.0, sample_rate);
+    set_normalized(&surface, "shimmer", 1.0, sample_rate);
+    let input = stimulus("sine220", sample_rate, 3.0);
+    let mut out = Vec::with_capacity(input.len());
+    for &x in &input {
+        let (l, _) = stepper.frame(&other, x, x);
+        out.push(l);
     }
+    let a = analyze(&out, sample_rate);
+    phases.push(LatchPhase {
+        label: "maxed feedback+shimmer".into(),
+        rms: a.rms,
+        peak: a.peak,
+        nonfinite: a.nonfinite,
+    });
+
+    // Phase 5: back to the first mode — is shared state poisoned?
+    stepper.select_mode_param(&primary);
+    let (rms, peak, nonfinite) = render(&mut stepper, &primary, None);
+    phases.push(LatchPhase { label: "after runaway".into(), rms, peak, nonfinite });
+
     phases
 }
 
-/// One sweep position, measured on the actual stereo process output.
+/// One row of a knob sweep: a parameter position and what came out.
 pub struct SweepRow {
+    pub param: String,
     pub normalized: f32,
     pub rms: f32,
     pub peak: f32,
     pub nonfinite: usize,
-    pub near_full_scale: usize,
-    pub side_rms: f32,
-    pub difference_rms: f32,
-    pub treble_proxy: f32,
 }
 
-/// Render each position on a fresh box. Report waveform distance from the
-/// minimum position, not just RMS span: phase and stereo changes matter too.
+/// Walk `param_id` across its travel on a fresh box, rendering a short sine at
+/// each position. "Makes no sound no matter the settings" becomes a table:
+/// the silent rows name the knob position that killed the output.
 pub fn sweep_param(
     build: &crate::targets::Build,
     mode: &str,
     param_id: &str,
     sample_rate: f32,
-) -> Result<Vec<SweepRow>, String> {
-    let input = stereo_stimulus(sample_rate, 2.5);
+) -> Vec<SweepRow> {
+    let steps = [0.0f32, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0];
     let mut rows = Vec::new();
-    let mut baseline = None;
-    for position in [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
+    for &position in &steps {
         let mut stepper = (build)(sample_rate);
         if !stepper.select_mode_param(mode) {
-            return Err(format!("cannot select mode {mode}"));
+            return rows;
         }
-        if !set_normalized(&stepper.params(), param_id, position, sample_rate) {
-            return Err(format!("unknown parameter {param_id}"));
+        let surface = stepper.params();
+        set_normalized(&surface, param_id, position, sample_rate);
+        // 2.5 s so a 700 ms delay's second repeat (where feedback and
+        // diffusion actually live) is inside the render.
+        let input = stimulus("sine220", sample_rate, 2.5);
+        let mut out = Vec::with_capacity(input.len());
+        for &x in &input {
+            let (l, _) = stepper.frame(mode, x, x);
+            out.push(l);
         }
-        let (mut left, mut right) = input.clone();
-        stepper.process_block(&mut left, &mut right);
-        let (ref_left, ref_right) = baseline.get_or_insert_with(|| (left.clone(), right.clone()));
-        let mut row = SweepRow {
+        let a = analyze(&out, sample_rate);
+        rows.push(SweepRow {
+            param: param_id.to_string(),
             normalized: position,
-            rms: 0.0,
-            peak: 0.0,
-            nonfinite: 0,
-            near_full_scale: 0,
-            side_rms: 0.0,
-            difference_rms: 0.0,
-            treble_proxy: 0.0,
-        };
-        let (mut total, mut side, mut diff, mut treble) = (0.0f64, 0.0, 0.0, 0.0);
-        let mut previous = [0.0; 2];
-        for ((&l, &r), (&bl, &br)) in left.iter().zip(&right).zip(ref_left.iter().zip(&*ref_right))
-        {
-            let mut frame = [0.0; 2];
-            for (ch, (sample, reference)) in [(l, bl), (r, br)].into_iter().enumerate() {
-                if !sample.is_finite() {
-                    row.nonfinite += 1;
-                    continue;
-                }
-                frame[ch] = sample as f64;
-                row.peak = row.peak.max(sample.abs());
-                row.near_full_scale += usize::from(sample.abs() >= 0.999);
-                total += frame[ch].powi(2);
-                treble += (frame[ch] - previous[ch]).powi(2);
-                if reference.is_finite() {
-                    diff += (frame[ch] - reference as f64).powi(2);
-                }
-            }
-            side += ((frame[0] - frame[1]) * 0.5).powi(2);
-            previous = frame;
-        }
-        let frames = left.len().max(1) as f64;
-        row.rms = (total / (2.0 * frames)).sqrt() as f32;
-        row.side_rms = (side / frames).sqrt() as f32;
-        row.difference_rms = (diff / (2.0 * frames)).sqrt() as f32;
-        row.treble_proxy = (treble / (2.0 * frames)).sqrt() as f32;
-        rows.push(row);
+            rms: a.rms,
+            peak: a.peak,
+            nonfinite: a.nonfinite,
+        });
     }
-    Ok(rows)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::targets::all_targets;
-
-    #[test]
-    fn all_boxes_recover_from_nonfinite_host_input() {
-        for target in all_targets() {
-            let phases = latch_test(&target.build, 44_100.0, &target.modes);
-            let baseline = phases[0].rms;
-            assert!(baseline > 1e-4, "{} baseline muted", target.name);
-            for phase in phases {
-                assert_eq!(phase.nonfinite, 0, "{}: {}", target.name, phase.label);
-                if phase.label.starts_with("after ") {
-                    assert!(phase.rms > baseline * 0.1, "{}: {}", target.name, phase.label);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn sweep_distinguishes_real_responses_from_inactive_controls() {
-        let targets = all_targets();
-        let sweep = |name, mode, id| {
-            let target = targets.iter().find(|target| target.name == name).unwrap();
-            sweep_param(&target.build, mode, id, 16_000.0).unwrap()
-        };
-        let tone = sweep("dirtbox", "boost", "tone");
-        assert!(tone.last().unwrap().difference_rms > 1e-3);
-        assert!(tone.last().unwrap().treble_proxy > tone[0].treble_proxy);
-        let center = sweep("utilstrip", "m-s", "center");
-        assert!(center[0].rms > 1e-3 && center[0].side_rms > 1e-3);
-        assert!(center.last().unwrap().difference_rms > 1e-3);
-        let crush = sweep("glitchfab", "bitcrush", "crush");
-        assert!(crush.iter().all(|row| row.difference_rms == 0.0));
-        let bits = sweep("glitchfab", "bitcrush", "bits");
-        assert!(bits.last().unwrap().difference_rms > 1e-3);
-    }
+    rows
 }

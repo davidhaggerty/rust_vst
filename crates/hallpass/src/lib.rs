@@ -497,7 +497,7 @@ impl Plugin for HallPass {
         let bypassed = self.params.bypass.value();
         for (channel_idx, channel) in buffer.as_slice().iter_mut().enumerate().take(MAX_CHANNELS) {
             for sample in channel.iter_mut() {
-                let input = pedal_shared::finite_audio(*sample);
+                let input = *sample;
                 let wet = self.process_one(input, channel_idx);
                 let fade = self.fade_step(bypassed);
                 *sample = Self::mix(input, wet, fade);

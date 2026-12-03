@@ -375,6 +375,8 @@ changing DSP, then let the goldens prove nothing else moved.
 ## Operational notes
 
 - Do not commit secrets or environment files. `.env` and `.env.*` are gitignored.
+- **Archive only by default.** Push changes to the private source of truth (`origin` → `davidhaggerty/rust_vst-archive`). A request to commit, push, or merge is archive-only unless the operator explicitly says to publish publicly. Verify the destination repository, not just the remote name. If the archive is read-only or a push fails, report the blocker; never use the public mirror as a fallback.
+- **Public mirror is opt-in.** The public repository (`public` → `davidhaggerty/rust_vst`) is written only through `publish-public`, with explicit operator authorization and outside the blackout window (Mon–Fri 06:00–15:00 `America/Los_Angeles`). Never push directly to the public repository, even if a separate checkout calls it `origin`. See [docs/REPO_SWAP_PLAN.md](docs/REPO_SWAP_PLAN.md#push-policy-standing).
 - The install script writes to `~/Library/Audio/Plug-Ins/VST3`, a user-owned directory. It does not require `sudo`.
 - Plugins are native dynamic libraries loaded by DAWs. Avoid unsafe code unless necessary; if you add `unsafe`, document the invariants clearly.
 - The `Cargo.lock` is committed, so dependency versions are pinned. If you update `nice-plug` to a newer crates.io version, run `cargo update -p nice_plug` and verify all crates still build.

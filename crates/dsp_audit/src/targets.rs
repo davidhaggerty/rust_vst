@@ -26,11 +26,6 @@ pub trait Stepper {
     fn select_mode_param(&mut self, mode: &str) -> bool;
 }
 
-// Keep golden keys unchanged, but never use a path separator in probe keys.
-fn probe_key(key: String) -> String {
-    key.replace('/', "-")
-}
-
 pub type Build = fn(f32) -> Box<dyn Stepper>;
 
 pub struct Target {
@@ -57,7 +52,7 @@ macro_rules! box_target {
                     inner: $krate::render::box_at(rate),
                     modes: <$mode>::all()
                         .into_iter()
-                        .map(|mode| (probe_key($krate::render::mode_key(mode)), mode))
+                        .map(|mode| ($krate::render::mode_key(mode), mode))
                         .collect(),
                     selected: 0,
                     sample_rate: rate,
@@ -95,14 +90,14 @@ macro_rules! box_target {
             }
 
             fn select_mode_param(&mut self, mode: &str) -> bool {
-                let Some((_, variant)) = self.modes.iter().find(|(key, _)| key == mode) else {
+                let Some(index) = self.modes.iter().position(|(key, _)| key == mode) else {
                     return false;
                 };
-                let steps = (<$mode as Enum>::variants().len() - 1).max(1);
+                let steps = (self.modes.len() - 1).max(1);
                 crate::probe::set_normalized(
                     &self.params(),
                     "mode",
-                    variant.to_index() as f32 / steps as f32,
+                    index as f32 / steps as f32,
                     self.sample_rate,
                 )
             }
@@ -164,7 +159,7 @@ pub fn all_targets() -> Vec<Target> {
         },
         Target {
             name: "utilstrip",
-            modes: utilstrip::render::mode_keys().into_iter().map(probe_key).collect(),
+            modes: utilstrip::render::mode_keys(),
             build: |rate| Box::new(StripStepper::new(rate)),
         },
     ]

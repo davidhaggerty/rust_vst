@@ -131,33 +131,19 @@ cargo test --locked --workspace --all-targets
 ./scripts/bundle.sh --only timemachine
 ```
 
-### Offline audio diagnostics
-
-The [offline audio probe](docs/AUDIO_PROBE.md) renders the pedals without a DAW
-and produces stereo WAVs, waveform and spectrogram images, and diagnostic
-reports. Use it to investigate regressions, sweep controls, or check recovery
-after a bad sample. It is a developer tool, not a feature of the installed
-plugins or a substitute for DAW testing.
-
-Each render leaves a waveform strip over a log-frequency spectrogram, so a
-mode's timing and pitch behaviour is visible at a glance: TimeMachine Delay
-shows evenly spaced repeats of a 220 Hz sine, and Shimmer shows each feedback
-tap climbing in pitch.
-
-![TimeMachine Delay: a 220 Hz sine with discrete repeats](assets/probe/timemachine-delay-sine220.png)
-
-![TimeMachine Shimmer: a pluck whose repeats step up in pitch](assets/probe/timemachine-shimmer-pluck.png)
-
-The analysis is hand-written: a radix-2 FFT on a Hann window, a log-frequency
-dB colour map, a min/max waveform envelope, and an RGBA PNG writer. A render
-needs no audio or imaging crates, so it runs offline from a clean checkout.
-[More examples](docs/AUDIO_PROBE.md#reading-the-images).
-
 To try the editor without a DAW:
 
 ```bash
 cargo run --locked -p timemachine --features standalone --bin timemachine_standalone -- --backend dummy
 ```
+
+### Offline audio diagnostics
+
+The [offline audio probe](docs/AUDIO_PROBE.md) renders stereo WAVs, color-coded
+stereo spectrograms, separate left/right waveforms, and a diagnostic report.
+It is a developer tool, not part of the installed plugins.
+
+![TimeMachine Ping-Pong stereo spectrogram](assets/probe/timemachine-ping-pong-stereo.png)
 
 ### Screenshots
 
