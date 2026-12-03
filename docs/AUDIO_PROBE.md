@@ -18,6 +18,37 @@ Each stimulus starts on a fresh instance. The six inputs include a sine, pluck, 
 
 Omit `--mode` for the entire box or both filters for all boxes. Add `--report-only` to skip WAV and PNG generation on broad audits. `--rate` defaults to 48000 Hz and accepts integers from 16000 to 384000; try 44100 and 96000 when debugging sample-rate behavior.
 
+## Reading the images
+
+Each `<box>/<mode>.<stimulus>.png` puts a waveform strip over a spectrogram.
+Time runs left to right; the spectrogram's vertical axis is frequency on a log
+scale from 40 Hz to Nyquist, with darker meaning quieter and brighter meaning
+louder. Harmonics read as parallel lines, repeats as regularly spaced vertical
+stripes, and pitch movement as a slope.
+
+![TimeMachine Delay, 220 Hz sine: repeats at fixed intervals](../assets/probe/timemachine-delay-sine220.png)
+
+*TimeMachine Delay on a 220 Hz sine: evenly spaced repeats, each slightly darker than the last.*
+
+![TimeMachine Shimmer, pluck: feedback taps climbing in pitch](../assets/probe/timemachine-shimmer-pluck.png)
+
+*TimeMachine Shimmer on a pluck: the repeats step up in pitch while the waveform decays.*
+
+![HallPass Hall, impulse: an exponentially decaying tail](../assets/probe/hallpass-hall-impulse.png)
+
+*HallPass Hall on an impulse: one hit, then a smooth decay from lows to highs.*
+
+![DirtBox Overdrive, frequency sweep: harmonic series generated above the fundamental](../assets/probe/dirtbox-overdrive-sweep.png)
+
+*DirtBox Overdrive on a sweep: the fundamental rising, with the harmonic series it generates.*
+
+![ModPod Chorus, stereo multitone: modulation sidebands around each tone](../assets/probe/modpod-chorus-stereo.png)
+
+*ModPod Chorus on the stereo multitone: modulation sweeping around each partial.*
+
+The images are a reading aid, not a pass/fail gate: `report.md` next to them
+carries the numbers, and it is what the tool exits non-zero on.
+
 ## Check a control or a recovery path
 
 ```bash
@@ -33,6 +64,31 @@ The parameter sweep uses seven normalized positions, with other settings at thei
 The latch check injects one NaN into the left channel in each box’s first mode and scores a clean recovery window separately, then checks a mode round trip. TimeMachine also gets a sustained max-feedback/max-shimmer phase in Shimmer mode. This is a targeted fault-recovery check, not exhaustive fault injection.
 
 Render mode exits nonzero if the report flags a render; sweep mode exits nonzero on non-finite output, not on quiet or unchanged controls. Latch mode exits nonzero on a failed recovery check or non-finite output. Invalid options or unmatched filters exit with status 2.
+
+## How the harness works
+
+The probe drives the plugins the way a host does, not by reading DSP state:
+
+- **Two render paths, diffed.** Every render runs through the golden path
+  (`render::render_frame`) and through the real `Plugin::process` with a mock
+  `ProcessContext`, a real `Buffer`, and 512-frame blocks. The report prints
+  the largest sample difference between them, so a drift between the golden
+  harness and the plugin's own entry point shows up as a number.
+- **Real parameter surface.** Mode and control values are written through
+  `ParamPtr`, exactly as a DAW does, so the probe exercises the same
+  normalization, smoothing, and mode-switch path the plugin ships.
+- **Hand-written instrumentation.** The analysis is part of the tool: an
+  iterative radix-2 FFT, Hann-windowed STFT magnitudes in dB, a log-frequency
+  colour map for the spectrogram, a min/max envelope for the waveform, and a
+  PNG writer that assembles raw RGBA rows into CRC'd chunks deflated with
+  `miniz_oxide`. No audio or imaging crates.
+- **Repeatable.** Fixed stimuli, fixed block size, a fresh instance per
+  stimulation, and no randomness — the same checkout renders the same PNGs and
+  report numbers every run.
+
+That combination is what makes a run reviewable without a DAW and without
+listening: `report.md` carries the level, pitch, tail, and cross-path numbers,
+and the PNGs beside it show timing and spectrum.
 
 ## Audit findings
 
