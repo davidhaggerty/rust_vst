@@ -1,13 +1,7 @@
 //! Tape-style flanger stage.
 //!
-//! A short (0.05..15 ms) interpolated delay is swept by an LFO, and the
-//! delayed signal is summed against the dry signal to produce the moving comb
-//! of notches. Two tricks make it feel like a real tape flange:
-//!
-//! - **Through-zero**: the `manual` position maps to a *signed* delay time in
-//!   [-10, +15] ms; when the delay time crosses below 0 the wet signal is
-//!   polarity-flipped, so the notches turn into peaks and back — the classic
-//!   "jet plane" dive.
+//! A swept tape head crosses a fixed 10 ms reference head. Both are causal;
+//! neither head changes polarity at the crossing.
 //! - **Regen**: a little of the (toned) wet signal feeds back into the buffer
 //!   for metallic, resonant combing.
 //!
@@ -24,7 +18,7 @@ pub const MAX_DELAY_SAMPLES: usize = 8192;
 pub const DEFAULT_MANUAL: f32 = 0.45;
 pub const DEFAULT_REGEN: f32 = 0.35;
 
-/// Signed base delay time in ms (negative => polarity-flipped wet).
+/// Signed base delay time in ms (relative to the reference head).
 pub const MANUAL_MIN_MS: f32 = -10.0;
 pub const MANUAL_MAX_MS: f32 = 15.0;
 
@@ -34,6 +28,8 @@ pub struct State {
     /// Delay ring buffer (allocated once; never on the audio thread).
     pub buffer: Vec<f32>,
     pub write_idx: usize,
+    reference: Vec<f32>,
+    pub dry: f32,
     pub lfo: LfoState,
     /// LFO phase offset currently applied to this channel (radians).
     pub applied_phase_offset: f32,
@@ -49,6 +45,7 @@ impl State {
     pub fn new(sample_rate: f32) -> Self {
         Self {
             buffer: vec![0.0; rate_samples_pow2(MAX_DELAY_SAMPLES, sample_rate)],
+            reference: vec![0.0; rate_samples_pow2(MAX_DELAY_SAMPLES, sample_rate)],
             ..Self::default()
         }
     }
@@ -59,6 +56,8 @@ impl Default for State {
         Self {
             buffer: vec![0.0; MAX_DELAY_SAMPLES],
             write_idx: 0,
+            reference: vec![0.0; MAX_DELAY_SAMPLES],
+            dry: 0.0,
             lfo: LfoState::default(),
             applied_phase_offset: 0.0,
             wet_filter: 0.0,
@@ -71,7 +70,7 @@ impl Default for State {
 pub struct Params {
     /// LFO rate in Hz.
     pub rate_hz: f32,
-    /// LFO depth 0..1 (octaves the delay time travels).
+    /// LFO depth 0..1 (up to 10 ms of travel).
     pub depth: f32,
     /// Manual delay position 0..1 -> signed ms in [MANUAL_MIN, MANUAL_MAX].
     pub manual: f32,
@@ -117,27 +116,42 @@ pub fn process(input: f32, state: &mut State, side: f32, params: &Params, sample
         sr,
     );
 
-    // Signed delay: the sign survives the octave sweep so the polarity flip
-    // happens exactly when the delay crosses zero (through-zero flanging).
-    let base_ms = manual_to_ms(params.manual);
-    let ms = base_ms * 2.0_f32.powf(lfo * params.depth.clamp(0.0, 1.0));
-    let ms_abs = ms.abs().clamp(0.05, 15.0);
-    let inverted = ms < 0.0;
-
-    let delay_samples = ms_abs * sr / 1000.0;
-    let read_pos = state.write_idx as f32 - delay_samples;
-    let delayed = read_ring(&state.buffer, read_pos);
+    let offset = (manual_to_ms(params.manual) + 10.0 * lfo * params.depth.clamp(0.0, 1.0))
+        .clamp(MANUAL_MIN_MS, MANUAL_MAX_MS);
+    let head = state.write_idx as f32;
+    state.reference[state.write_idx] = input;
+    state.buffer[state.write_idx] = input + params.regen.clamp(0.0, 0.9) * state.fb_tap;
+    state.dry = read_ring(&state.reference, head - 0.010 * sr);
+    let delayed = read_ring(&state.buffer, head - (10.0 + offset) * sr / 1000.0);
 
     // Tone: darken the wet path (LP toward the low end of the tone knob).
     let cutoff_hz = 250.0 + params.tone * 16_500.0;
     state.wet_filter = one_pole_lp(delayed, state.wet_filter, cutoff_hz, sr);
-    let wet = if inverted { -state.wet_filter } else { state.wet_filter };
-
-    // Write with regen feedback tap (from the previous sample's wet signal).
-    state.buffer[state.write_idx] = input + params.regen.clamp(0.0, 0.9) * state.fb_tap;
+    let wet = state.wet_filter;
     state.write_idx = (state.write_idx + 1) & (state.buffer.len() - 1);
     state.fb_tap = wet;
 
     // Dry/wet crossfade (notch comb forms in the middle).
-    input * (1.0 - params.mix.clamp(0.0, 1.0)) + wet * params.mix.clamp(0.0, 1.0)
+    state.dry * (1.0 - params.mix.clamp(0.0, 1.0)) + wet * params.mix.clamp(0.0, 1.0)
+}
+
+#[test]
+fn crossing_is_continuous() {
+    let mut state = State::default();
+    for i in 0..2000 {
+        let p = Params {
+            manual: if i < 1000 { 0.3999 } else { 0.4001 },
+            depth: 0.0,
+            rate_hz: 0.0,
+            regen: 0.0,
+            mix: 1.0,
+            tone: 1.0,
+            width: 0.0,
+            shape: LfoShape::Sine,
+        };
+        let y = process(0.5, &mut state, 1.0, &p, 48000.0);
+        if i > 900 {
+            assert!((y - 0.5).abs() < 1e-5);
+        }
+    }
 }

@@ -6,7 +6,7 @@
 //! fed back — the classic soaring "shimmer" repeat that climbs like a choir.
 //! `shimmer` blends the octave path against the clean feedback.
 
-use pedal_shared::{lerp, one_pole_lp, rate_samples_pow2, read_ring, window_gain};
+use pedal_shared::{lerp, one_pole_lp, rate_samples_pow2, read_ring};
 
 pub const BUFFER_SIZE: usize = 131_072; // power of two, ~3 s at 44.1 kHz
 
@@ -29,7 +29,6 @@ pub struct State {
     /// Voice offsets (samples, in `[0, PERIOD)`). Kept exactly `PERIOD/2`
     /// apart so the windows always sum to 1.
     pub d0: f32,
-    pub d1: f32,
     pub lp_state: f32,
     pub fb_tap: f32,
 }
@@ -46,7 +45,6 @@ impl State {
             shim_buffer,
             shim_write_idx: 0,
             d0: period * 0.25,
-            d1: period * 0.75,
             lp_state: 0.0,
             fb_tap: 0.0,
         }
@@ -59,7 +57,6 @@ impl State {
         self.shim_write_idx = 0;
         let period = self.shim_buffer.len() as f32 * 0.5;
         self.d0 = period * 0.25;
-        self.d1 = period * 0.75;
         self.lp_state = 0.0;
         self.fb_tap = 0.0;
     }
@@ -94,22 +91,8 @@ fn octave_up(input: f32, state: &mut State) -> f32 {
     state.shim_buffer[state.shim_write_idx] = input;
     state.shim_write_idx = (state.shim_write_idx + 1) & mask;
 
-    let w = state.shim_write_idx as f32;
-    // ratio 2.0 => step = -1.0: the voices chase the write head one sample
-    // per sample, so the material between them plays at double speed.
-    state.d0 -= 1.0;
-    state.d1 -= 1.0;
-    if state.d0 >= period {
-        state.d0 -= period;
-        state.d1 -= period;
-    } else if state.d0 < 0.0 {
-        state.d0 += period;
-        state.d1 += period;
-    }
-
-    let out0 = read_ring(&state.shim_buffer, w - state.d0) * window_gain(state.d0, period);
-    let out1 = read_ring(&state.shim_buffer, w - state.d1) * window_gain(state.d1, period);
-    out0 + out1
+    let w = state.shim_write_idx as f32 - 1.0;
+    pedal_shared::read_windowed_pair(&state.shim_buffer, w, &mut state.d0, period, 2.0)
 }
 
 /// Process one sample.

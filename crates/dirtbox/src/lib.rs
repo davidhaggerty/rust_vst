@@ -94,6 +94,8 @@ pub struct DirtBox {
     last_mode: DirtMode,
     /// Bypass crossfade weight: 1.0 = fully wet, 0.0 = fully dry.
     bypass_fade: f32,
+    transition: pedal_shared::ModeTransition,
+    oversampling: bool,
 }
 
 #[derive(Clone)]
@@ -106,6 +108,8 @@ struct ChannelState {
     boost: stages::boost::State,
     bass_sat: stages::bass_sat::State,
     tube_screamer: stages::tube_screamer::State,
+    up: pedal_shared::HalfBand2x,
+    down: pedal_shared::HalfBand2x,
     safety_env: f32,
 }
 
@@ -120,6 +124,8 @@ impl Default for ChannelState {
             boost: stages::boost::State::default(),
             bass_sat: stages::bass_sat::State::default(),
             tube_screamer: stages::tube_screamer::State::default(),
+            up: Default::default(),
+            down: Default::default(),
             safety_env: 0.0,
         }
     }
@@ -157,6 +163,9 @@ pub struct DirtBoxParams {
     #[id = "mix"]
     mix: FloatParam,
 
+    #[id = "oversample"]
+    oversample: BoolParam,
+
     #[persist = "editor-state"]
     editor_state: Arc<std::sync::RwLock<EditorState>>,
 }
@@ -165,6 +174,7 @@ impl Default for DirtBoxParams {
     fn default() -> Self {
         Self {
             mode: EnumParam::new("Mode", DirtMode::Overdrive),
+            oversample: BoolParam::new("2x Oversampling", false),
             bypass: BoolParam::new("Bypass", false),
             drive: FloatParam::new(
                 "Drive",
@@ -249,10 +259,22 @@ impl Default for DirtBox {
             channels: fresh_channels(sample_rate),
             last_mode: DirtMode::Overdrive,
             bypass_fade: 1.0,
+            transition: Default::default(),
+            oversampling: false,
         };
         dirt.snap_smoothers();
         dirt
     }
+}
+
+#[derive(Clone, Copy)]
+struct Knobs {
+    drive: f32,
+    tone: f32,
+    gate: f32,
+    octave: f32,
+    bass: f32,
+    squash: f32,
 }
 
 impl DirtBox {
@@ -278,14 +300,31 @@ impl DirtBox {
     /// macros map onto each stage's own params; stages that carry their own
     /// output trim get their neutral default because the box's Level knob
     /// is the single output trim.
+    #[cfg(test)]
     fn dispatch(&mut self, mode: DirtMode, input: f32, channel_idx: usize) -> f32 {
-        let drive = self.params.drive.smoothed.next();
-        let tone = self.params.tone.smoothed.next();
-        let gate = self.params.gate.smoothed.next();
-        let octave = self.params.octave.smoothed.next();
-        let bass = self.params.bass.smoothed.next();
-        let squash = self.params.squash.smoothed.next();
-        let sample_rate = self.sample_rate;
+        self.dispatch_channel(mode, input, channel_idx, &self.read_knobs())
+    }
+
+    fn read_knobs(&self) -> Knobs {
+        Knobs {
+            drive: self.params.drive.smoothed.next(),
+            tone: self.params.tone.smoothed.next(),
+            gate: self.params.gate.smoothed.next(),
+            octave: self.params.octave.smoothed.next(),
+            bass: self.params.bass.smoothed.next(),
+            squash: self.params.squash.smoothed.next(),
+        }
+    }
+
+    fn dispatch_channel(
+        &mut self,
+        mode: DirtMode,
+        input: f32,
+        channel_idx: usize,
+        k: &Knobs,
+    ) -> f32 {
+        let Knobs { drive, tone, gate, octave, bass, squash } = *k;
+        let sample_rate = self.stage_rate();
         let channel = &mut self.channels[channel_idx];
 
         match mode {
@@ -367,11 +406,21 @@ impl DirtBox {
         }
     }
 
+    fn stage_rate(&self) -> f32 {
+        if self.oversampling {
+            self.sample_rate * 2.0
+        } else {
+            self.sample_rate
+        }
+    }
+
     /// Reset every stage's state when the selected mode changes, so the
     /// newly selected stage starts from silence instead of a stale buffer.
     fn sync_mode(&mut self, mode: DirtMode) {
-        if mode != self.last_mode {
-            self.channels = fresh_channels(self.sample_rate);
+        let oversample = self.params.oversample.value();
+        if mode != self.last_mode || self.oversampling != oversample {
+            self.oversampling = oversample;
+            self.channels = fresh_channels(self.stage_rate());
             self.last_mode = mode;
         }
     }
@@ -380,17 +429,33 @@ impl DirtBox {
     /// dispatch, dry/wet mix, level trim, safety limit. Bypass crossfade
     /// happens above this, in `process()`.
     fn wet(&mut self, mode: DirtMode, input: f32, channel_idx: usize) -> f32 {
-        self.sync_mode(mode);
-
-        let level_db = self.params.level_db.smoothed.next();
-        let mix = self.params.mix.smoothed.next();
-
-        let wet = self.dispatch(mode, input, channel_idx);
-        let channel = &mut self.channels[channel_idx];
-        let mixed = lerp(input, wet, mix);
-        safety_limit(mixed * db_to_gain(level_db), &mut channel.safety_env, 1.0, 0.9975)
+        self.begin_frame(mode)(input, channel_idx)
     }
 
+    /// Advance shared smoothers once, then apply the same settings to both channels.
+    fn begin_frame(&mut self, mode: DirtMode) -> impl FnMut(f32, usize) -> f32 + '_ {
+        self.sync_mode(mode);
+        let mix = self.params.mix.smoothed.next();
+        let gain = db_to_gain(self.params.level_db.smoothed.next());
+        let knobs = self.read_knobs();
+        move |input, channel_idx| {
+            let mixed = if self.oversampling {
+                let pair = self.channels[channel_idx].up.up(input);
+                let processed = pair.map(|x| {
+                    let wet = self.dispatch_channel(mode, x, channel_idx, &knobs);
+                    lerp(x, wet, mix)
+                });
+                let down = self.channels[channel_idx].down.down(processed);
+                // Keep a zero Mix transparent, including the filter phase.
+                lerp(input, down, (mix * 20.0).min(1.0))
+            } else {
+                lerp(input, self.dispatch_channel(mode, input, channel_idx, &knobs), mix)
+            };
+            safety_limit(mixed * gain, &mut self.channels[channel_idx].safety_env, 1.0, 0.9975)
+        }
+    }
+
+    #[cfg(test)]
     fn process_one(&mut self, input: f32, channel_idx: usize) -> f32 {
         let mode = self.params.mode.value();
         self.wet(mode, input, channel_idx)
@@ -464,7 +529,8 @@ impl Plugin for DirtBox {
     }
 
     fn reset(&mut self) {
-        self.channels = fresh_channels(self.sample_rate);
+        self.transition = Default::default();
+        self.channels = fresh_channels(self.stage_rate());
     }
 
     fn process(
@@ -473,14 +539,14 @@ impl Plugin for DirtBox {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        let mode = self.params.mode.value();
         let bypassed = self.params.bypass.value();
-        for (channel_idx, channel) in buffer.as_slice().iter_mut().enumerate().take(MAX_CHANNELS) {
-            for sample in channel.iter_mut() {
-                let input = *sample;
-                let wet = self.process_one(input, channel_idx);
+        if let [left, right, ..] = buffer.as_slice() {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let (wl, wr) = render::render_frame(self, mode, *l, *r);
                 let fade = self.fade_step(bypassed);
-                let out = Self::mix(input, wet, fade);
-                *sample = out;
+                *l = Self::mix(*l, wl, fade);
+                *r = Self::mix(*r, wr, fade);
             }
         }
         ProcessStatus::Normal
@@ -617,6 +683,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &DirtBoxParams) 
             ui.horizontal(|ui| {
                 pui::draw_knob(ui, "Level", &params.level_db, setter, accent, KnobSize::medium());
                 pui::draw_knob(ui, "Mix", &params.mix, setter, accent, KnobSize::medium());
+                pui::draw_mode_toggle(ui, setter, &params.oversample, "1x", "2x", accent);
             });
         });
 }

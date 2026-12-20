@@ -37,6 +37,7 @@ impl FilterMode {
 #[derive(Clone, Default)]
 pub struct State {
     pub env: EnvelopeFollower,
+    envelope_config: (f32, f32, f32),
     pub lfo: LfoState,
     pub svf: SvfState,
 }
@@ -45,6 +46,8 @@ pub struct State {
 pub struct Params {
     /// Modulation source blend 0..1 (0 = envelope, 1 = LFO).
     pub source: f32,
+    pub attack_ms: f32,
+    pub release_ms: f32,
     /// Sweep depth 0..1.
     pub depth: f32,
     /// LFO rate in Hz.
@@ -61,6 +64,14 @@ pub struct Params {
 pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32) -> f32 {
     let sr = sample_rate.max(1.0);
 
+    let config = (sr, params.attack_ms, params.release_ms);
+    if state.envelope_config != config {
+        if state.envelope_config.0 != sr {
+            state.env.set_sample_rate(sr);
+        }
+        state.env.set_times(params.attack_ms, params.release_ms);
+        state.envelope_config = config;
+    }
     let env = state.env.process(input.abs());
     let lfo = lfo_process(
         &mut state.lfo,
@@ -100,7 +111,35 @@ mod tests {
     use super::*;
 
     fn params(source: f32, depth: f32, rate: f32, q: f32, mode: FilterMode) -> Params {
-        Params { source, depth, rate_hz: rate, q, mode, mix: 1.0 }
+        Params {
+            source,
+            depth,
+            rate_hz: rate,
+            q,
+            mode,
+            mix: 1.0,
+            attack_ms: 5.0,
+            release_ms: 100.0,
+        }
+    }
+
+    #[test]
+    fn envelope_times_follow_the_host_rate_and_knobs() {
+        let mut p = params(0.0, 0.5, 1.0, 0.2, FilterMode::Low);
+        for sr in [44100, 48000, 96000] {
+            let mut state = State::default();
+            p.attack_ms = 10.0;
+            for _ in 0..sr / 100 {
+                process(1.0, &mut state, &p, sr as f32);
+            }
+            let peak = state.env.envelope;
+            assert!((peak - (1.0 - (-1.0_f32).exp())).abs() < 0.001);
+            p.release_ms = 20.0;
+            for _ in 0..sr / 50 {
+                process(0.0, &mut state, &p, sr as f32);
+            }
+            assert!((state.env.envelope / peak - (-1.0_f32).exp()).abs() < 0.001);
+        }
     }
 
     #[test]

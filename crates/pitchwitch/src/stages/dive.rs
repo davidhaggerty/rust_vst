@@ -7,7 +7,7 @@
 //! releasing it eases back up with `rise`. The result is the classic
 //! Whammy-dive / tape-stop swoop.
 
-use pedal_shared::{rate_samples_pow2, read_ring, TUNING_RATE};
+use pedal_shared::{rate_samples_pow2, TUNING_RATE};
 
 /// Ring buffer size (power of two — required by `read_ring`).
 pub const BUFFER_SIZE: usize = 8192;
@@ -22,7 +22,7 @@ pub struct State {
     pub write_idx: usize,
     /// Voice offsets (kept exactly PERIOD/2 apart so the windows sum to 1).
     pub d0: f32,
-    pub d1: f32,
+    period: f32,
     /// Current pitch ratio (eases toward the target).
     pub ratio: f32,
 }
@@ -33,14 +33,8 @@ impl State {
     /// milliseconds at every rate.
     pub fn new(sample_rate: f32) -> Self {
         let len = rate_samples_pow2(BUFFER_SIZE, sample_rate);
-        let period = len as f32 * 0.5;
-        Self {
-            buffer: vec![0.0; len],
-            write_idx: 0,
-            d0: period * 0.25,
-            d1: period * 0.75,
-            ratio: 1.0,
-        }
+        let period = super::window_samples(BUFFER_SIZE, sample_rate);
+        Self { buffer: vec![0.0; len], write_idx: 0, period, d0: period * 0.25, ratio: 1.0 }
     }
 }
 
@@ -72,13 +66,6 @@ pub fn rise_to_sec(rise: f32) -> f32 {
     rise.clamp(0.0, 1.0) * 2.0 + 0.05
 }
 
-/// Raised-cosine window: 0 at the wrap points, 1 at the center.
-#[inline]
-fn window_gain(d: f32, period: f32) -> f32 {
-    let phi = (d / period).clamp(0.0, 1.0);
-    (std::f32::consts::PI * phi).sin().powi(2)
-}
-
 /// Process one sample.
 pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32) -> f32 {
     let sr = sample_rate.max(1.0);
@@ -92,25 +79,11 @@ pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32)
 
     // Dual-voice windowed read at `ratio` (same as the OverTone shifter).
     let mask = state.buffer.len() - 1;
-    let period = state.buffer.len() as f32 * 0.5;
+    let period = state.period;
     state.buffer[state.write_idx] = input;
     state.write_idx = (state.write_idx + 1) & mask;
-    let w = state.write_idx as f32;
-
-    let step = 1.0 - ratio;
-    state.d0 += step;
-    state.d1 += step;
-    if state.d0 >= period {
-        state.d0 -= period;
-        state.d1 -= period;
-    } else if state.d0 < 0.0 {
-        state.d0 += period;
-        state.d1 += period;
-    }
-
-    let out0 = read_ring(&state.buffer, w - state.d0) * window_gain(state.d0, period);
-    let out1 = read_ring(&state.buffer, w - state.d1) * window_gain(state.d1, period);
-    (out0 + out1) * 0.5
+    let w = state.write_idx as f32 - 1.0;
+    super::shift_sample(input, &state.buffer, w, &mut state.d0, period, ratio)
 }
 
 #[cfg(test)]

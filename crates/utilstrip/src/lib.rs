@@ -93,6 +93,7 @@ pub struct UtilityStrip {
     last_mode: UtilMode,
     /// Bypass crossfade weight: 1.0 = fully wet, 0.0 = fully dry.
     bypass_fade: f32,
+    transition: pedal_shared::ModeTransition,
 }
 
 #[derive(Clone)]
@@ -227,6 +228,7 @@ impl Default for UtilityStrip {
             ms: stages::ms::State::default(),
             last_mode: UtilMode::Doubler,
             bypass_fade: 1.0,
+            transition: Default::default(),
         };
         strip.snap_smoothers();
         strip
@@ -320,8 +322,12 @@ impl UtilityStrip {
     }
 
     /// Run one sample through the Doubler (the only per-channel mode).
+    #[cfg(test)]
     fn dispatch_doubler(&mut self, input: f32, channel_idx: usize) -> f32 {
-        let k = self.read_knobs();
+        self.dispatch_channel(input, channel_idx, &self.read_knobs())
+    }
+
+    fn dispatch_channel(&mut self, input: f32, channel_idx: usize, k: &Knobs) -> f32 {
         let side = if channel_idx == 0 { -1.0 } else { 1.0 };
         let channel = &mut self.channels[channel_idx];
         stages::doubler::process(
@@ -342,17 +348,23 @@ impl UtilityStrip {
     /// dispatch, dry/wet mix, level trim, safety limit. Bypass crossfade
     /// happens above this, in `process()`.
     fn wet(&mut self, mode: UtilMode, input: f32, channel_idx: usize) -> f32 {
-        self.sync_mode(mode);
-
-        let mix = self.params.mix.smoothed.next();
-        let level_db = self.params.level_db.smoothed.next();
-
-        let out = self.dispatch_doubler(input, channel_idx);
-        let channel = &mut self.channels[channel_idx];
-        let mixed = lerp(input, out, mix);
-        safety_limit(mixed * db_to_gain(level_db), &mut channel.safety_env, 1.0, 0.9975)
+        self.begin_frame(mode)(input, channel_idx)
     }
 
+    /// Advance shared smoothers once, then apply the same settings to both channels.
+    fn begin_frame(&mut self, mode: UtilMode) -> impl FnMut(f32, usize) -> f32 + '_ {
+        self.sync_mode(mode);
+        let mix = self.params.mix.smoothed.next();
+        let gain = db_to_gain(self.params.level_db.smoothed.next());
+        let knobs = self.read_knobs();
+        move |input, channel_idx| {
+            let out = self.dispatch_channel(input, channel_idx, &knobs);
+            let mixed = lerp(input, out, mix);
+            safety_limit(mixed * gain, &mut self.channels[channel_idx].safety_env, 1.0, 0.9975)
+        }
+    }
+
+    #[cfg(test)]
     fn process_one(&mut self, input: f32, channel_idx: usize) -> f32 {
         let mode = self.params.mode.value();
         self.wet(mode, input, channel_idx)
@@ -426,6 +438,7 @@ impl Plugin for UtilityStrip {
     }
 
     fn reset(&mut self) {
+        self.transition = Default::default();
         self.channels = fresh_channels(self.sample_rate);
         self.haas = stages::haas::State::new(self.sample_rate);
         self.collapse = stages::collapse::State::default();
@@ -441,30 +454,12 @@ impl Plugin for UtilityStrip {
         self.tempo = context.transport().tempo.map(|tempo| tempo as f32);
         let mode = self.params.mode.value();
         let bypassed = self.params.bypass.value();
-
-        if mode.is_stereo() {
-            let channels = buffer.as_slice();
-            if channels.len() >= 2 {
-                let n = channels[0].len().min(channels[1].len());
-                let (rows_l, rows_r) = channels.split_at_mut(1);
-                for (l_s, r_s) in rows_l[0].iter_mut().zip(rows_r[0].iter_mut()).take(n) {
-                    let l_in = *l_s;
-                    let r_in = *r_s;
-                    let (l_wet, r_wet) = self.process_stereo(mode, l_in, r_in);
-                    let fade = self.fade_step(bypassed);
-                    *l_s = Self::mix(l_in, l_wet, fade);
-                    *r_s = Self::mix(r_in, r_wet, fade);
-                }
-            }
-            return ProcessStatus::Normal;
-        }
-
-        for (channel_idx, channel) in buffer.as_slice().iter_mut().enumerate().take(MAX_CHANNELS) {
-            for sample in channel.iter_mut() {
-                let input = *sample;
-                let wet = self.process_one(input, channel_idx);
+        if let [left, right, ..] = buffer.as_slice() {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let (wl, wr) = render::render_frame(self, mode, *l, *r);
                 let fade = self.fade_step(bypassed);
-                *sample = Self::mix(input, wet, fade);
+                *l = Self::mix(*l, wl, fade);
+                *r = Self::mix(*r, wr, fade);
             }
         }
         ProcessStatus::Normal

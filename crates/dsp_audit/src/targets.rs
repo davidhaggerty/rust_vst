@@ -164,3 +164,83 @@ pub fn all_targets() -> Vec<Target> {
         },
     ]
 }
+
+#[test]
+fn stereo_bypass_is_independent_of_host_block_size() {
+    for target in all_targets() {
+        let run = |block| {
+            let mut plugin = (target.build)(48000.0);
+            let params = plugin.params();
+            assert!(crate::probe::set_normalized(&params, "bypass", 1.0, 48000.0));
+            let mut l = [0.25; 320];
+            let mut r = [-0.125; 320];
+            for (left, right) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
+                plugin.process_block(left, right);
+            }
+            (l, r)
+        };
+        let (l, r) = run(320);
+        let (a, b) = run(17);
+        for i in 0..320 {
+            assert_eq!((l[i], r[i]), (a[i], b[i]), "{} frame {i}", target.name);
+            if i >= 241 {
+                assert_eq!((l[i], r[i]), (0.25, -0.125));
+            }
+        }
+    }
+}
+
+#[test]
+fn mode_switch_matches_previous_stereo_output() {
+    for target in all_targets() {
+        let mut plugin = (target.build)(48000.0);
+        let mut previous: Option<(f32, f32)> = None;
+        for mode in target.modes {
+            let first = plugin.frame(&mode, -0.35, 0.15);
+            if let Some((l, r)) = previous {
+                assert!(
+                    (first.0 - l).abs() < 1e-6 && (first.1 - r).abs() < 1e-6,
+                    "{} {mode}",
+                    target.name
+                );
+            }
+            for _ in 0..512 {
+                previous = Some(plugin.frame(&mode, 0.3, -0.2));
+            }
+        }
+    }
+}
+
+#[test]
+fn oversampling_reduces_folded_third_harmonic() {
+    let measure = |enabled: bool| {
+        let mut plugin = DirtStepper::new(48000.0);
+        assert!(plugin.select_mode_param("overdrive"));
+        assert!(crate::probe::set_normalized(
+            &plugin.params(),
+            "oversample",
+            if enabled { 1.0 } else { 0.0 },
+            48000.0
+        ));
+        assert!(crate::probe::set_normalized(&plugin.params(), "drive", 1.0, 48000.0));
+        let mut l: Vec<_> = (0..9600)
+            .map(|i| 0.7 * (std::f32::consts::TAU * (i % 48) as f32 * 10.0 / 48.0).sin())
+            .collect();
+        let mut r = l.clone();
+        plugin.process_block(&mut l, &mut r);
+        let bin = |khz: f32| {
+            let mut a = 0.0;
+            let mut b = 0.0;
+            for (i, x) in l[4800..].iter().enumerate() {
+                let phase = std::f32::consts::TAU * (i % 48) as f32 * khz / 48.0;
+                a += x * phase.cos();
+                b += x * phase.sin();
+            }
+            a.hypot(b)
+        };
+        bin(18.0) / bin(10.0)
+    };
+    let native = measure(false);
+    let twice = measure(true);
+    assert!(twice < native * 0.5, "folded harmonic: {native} vs {twice}");
+}

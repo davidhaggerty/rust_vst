@@ -747,6 +747,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dirtyverb"
+version = "0.1.0"
+dependencies = [
+ "nice-plug",
+ "pedal_shared",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

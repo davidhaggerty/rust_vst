@@ -27,7 +27,8 @@ pub(crate) fn process(input: f32, state: &mut State, sample_rate: f32, params: P
     let amount = params.level.clamp(0.0, 1.0);
     let drive = 1.0 + amount * 36.0;
     let pre = (input * drive).clamp(-1.8, 1.8);
-    state.env = state.env * 0.990 + 0.010 * pre.abs();
+    let decay = 0.990_f32.powf(48000.0 / sample_rate.max(1.0));
+    state.env = state.env * decay + (1.0 - decay) * pre.abs();
     let gate_threshold = 0.02 + params.gate * 0.22;
     let gate_gain = smoothstep(gate_threshold * 0.8, gate_threshold * 1.2, state.env);
     let soft = pre.tanh();

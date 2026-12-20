@@ -66,5 +66,10 @@ pub fn box_at(sample_rate: f32) -> GlitchFab {
 /// One stereo frame routed the way `Plugin::process` routes it: left is
 /// channel 0, right is channel 1.
 pub fn render_frame(box_: &mut GlitchFab, mode: GlitchMode, left: f32, right: f32) -> (f32, f32) {
-    (box_.wet(mode, left, 0), box_.wet(mode, right, 1))
+    let changed = box_.last_mode != mode;
+    let frame = {
+        let mut wet = box_.begin_frame(mode);
+        (wet(left, 0), wet(right, 1))
+    };
+    box_.transition.apply(changed, frame, box_.sample_rate)
 }

@@ -151,6 +151,7 @@ pub struct TimeMachine {
     last_mode: TimeMode,
     /// Bypass crossfade weight: 1.0 = fully wet, 0.0 = fully dry.
     bypass_fade: f32,
+    transition: pedal_shared::ModeTransition,
 }
 
 #[derive(Clone)]
@@ -397,6 +398,7 @@ impl Default for TimeMachine {
             pong: stages::pong::State::new(sample_rate),
             last_mode: TimeMode::Delay,
             bypass_fade: 1.0,
+            transition: Default::default(),
         };
         machine.snap_smoothers();
         machine
@@ -493,8 +495,13 @@ impl TimeMachine {
     /// shared macros map onto each stage's own params; stages that carry
     /// their own output trim get their neutral default because the box's
     /// Level knob is the single output trim.
-    fn dispatch(&mut self, mode: TimeMode, input: f32, channel_idx: usize) -> f32 {
-        let k = self.read_knobs();
+    fn dispatch_channel(
+        &mut self,
+        mode: TimeMode,
+        input: f32,
+        channel_idx: usize,
+        k: &Knobs,
+    ) -> f32 {
         let sample_rate = self.sample_rate;
         let params = &self.params;
         let channel = &mut self.channels[channel_idx];
@@ -623,17 +630,23 @@ impl TimeMachine {
     /// dispatch, dry/wet mix, level trim, safety limit. Bypass crossfade
     /// happens above this, in `process()`.
     fn wet(&mut self, mode: TimeMode, input: f32, channel_idx: usize) -> f32 {
-        self.sync_mode(mode);
-
-        let mix = self.params.mix.smoothed.next();
-        let level_db = self.params.level_db.smoothed.next();
-
-        let out = self.dispatch(mode, input, channel_idx);
-        let channel = &mut self.channels[channel_idx];
-        let mixed = lerp(input, out, mix);
-        safety_limit(mixed * db_to_gain(level_db), &mut channel.safety_env, 1.0, 0.9975)
+        self.begin_frame(mode)(input, channel_idx)
     }
 
+    /// Advance shared smoothers once, then apply the same settings to both channels.
+    fn begin_frame(&mut self, mode: TimeMode) -> impl FnMut(f32, usize) -> f32 + '_ {
+        self.sync_mode(mode);
+        let knobs = self.read_knobs();
+        let mix = knobs.mix;
+        let gain = db_to_gain(knobs.level_db);
+        move |input, channel_idx| {
+            let out = self.dispatch_channel(mode, input, channel_idx, &knobs);
+            let mixed = lerp(input, out, mix);
+            safety_limit(mixed * gain, &mut self.channels[channel_idx].safety_env, 1.0, 0.9975)
+        }
+    }
+
+    #[cfg(test)]
     fn process_one(&mut self, input: f32, channel_idx: usize) -> f32 {
         let mode = self.params.mode.value();
         self.wet(mode, input, channel_idx)
@@ -756,6 +769,7 @@ impl Plugin for TimeMachine {
     }
 
     fn reset(&mut self) {
+        self.transition = Default::default();
         for mode in TimeMode::all() {
             self.clear_mode(mode);
         }
@@ -770,30 +784,12 @@ impl Plugin for TimeMachine {
         self.tempo = context.transport().tempo.map(|tempo| tempo as f32);
         let mode = self.params.mode.value();
         let bypassed = self.params.bypass.value();
-
-        if mode.is_stereo() {
-            let channels = buffer.as_slice();
-            if channels.len() >= 2 {
-                let n = channels[0].len().min(channels[1].len());
-                let (rows_l, rows_r) = channels.split_at_mut(1);
-                for (l_s, r_s) in rows_l[0].iter_mut().zip(rows_r[0].iter_mut()).take(n) {
-                    let l_in = *l_s;
-                    let r_in = *r_s;
-                    let (l_wet, r_wet) = self.process_stereo(mode, l_in, r_in);
-                    let fade = self.fade_step(bypassed);
-                    *l_s = Self::mix(l_in, l_wet, fade);
-                    *r_s = Self::mix(r_in, r_wet, fade);
-                }
-            }
-            return ProcessStatus::Normal;
-        }
-
-        for (channel_idx, channel) in buffer.as_slice().iter_mut().enumerate().take(MAX_CHANNELS) {
-            for sample in channel.iter_mut() {
-                let input = *sample;
-                let wet = self.process_one(input, channel_idx);
+        if let [left, right, ..] = buffer.as_slice() {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let (wl, wr) = render::render_frame(self, mode, *l, *r);
                 let fade = self.fade_step(bypassed);
-                *sample = Self::mix(input, wet, fade);
+                *l = Self::mix(*l, wl, fade);
+                *r = Self::mix(*r, wr, fade);
             }
         }
         ProcessStatus::Normal
@@ -1022,6 +1018,20 @@ mod tests {
     }
 
     #[test]
+    fn mix_and_gain_advance_once_per_stereo_frame() {
+        for mode in TimeMode::all() {
+            let mut machine = box_at_48k();
+            machine.params.mix.smoothed.set_target(48000.0, 1.0);
+            machine.params.level_db.smoothed.set_target(48000.0, -6.0);
+            for _ in 0..720 {
+                crate::render::render_frame(&mut machine, mode, 0.1, 0.1);
+            }
+            assert_eq!(machine.params.mix.smoothed.steps_left(), 720);
+            assert_eq!(machine.params.level_db.smoothed.steps_left(), 1680);
+        }
+    }
+
+    #[test]
     fn every_mode_output_stays_bounded() {
         // Two seconds: long enough for several feedback loops at the
         // longest default delay times.
@@ -1063,7 +1073,11 @@ mod tests {
             let other = if mode == TimeMode::Delay { TimeMode::Dual } else { TimeMode::Delay };
             render_frame(&mut switched, other, 0.0, 0.0);
 
+            // Prime the fresh instance with the same previous output so the
+            // five-ms mode ramp is identical, without copying delay memory.
             let mut fresh = box_at(48_000.0);
+            fresh.last_mode = other;
+            fresh.transition = switched.transition.clone();
             for i in 0..48_000 {
                 // A single sample would miss stale data farther behind the tap.
                 let sample = if i == 0 { 0.5 } else { 0.0 };

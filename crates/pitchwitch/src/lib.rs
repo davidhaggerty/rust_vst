@@ -78,6 +78,7 @@ pub struct PitchWitch {
     last_mode: WitchMode,
     /// Bypass crossfade weight: 1.0 = fully wet, 0.0 = fully dry.
     bypass_fade: f32,
+    transition: pedal_shared::ModeTransition,
 }
 
 #[derive(Clone)]
@@ -266,6 +267,7 @@ impl Default for PitchWitch {
             channels: fresh_channels(sample_rate),
             last_mode: WitchMode::Shift,
             bypass_fade: 1.0,
+            transition: Default::default(),
         };
         witch.snap_smoothers();
         witch
@@ -324,8 +326,18 @@ impl PitchWitch {
     /// macros map onto each stage's own params; stages that carry their
     /// own output trim get their neutral default because the box's Level
     /// knob is the single output trim.
+    #[cfg(test)]
     fn dispatch(&mut self, mode: WitchMode, input: f32, channel_idx: usize) -> f32 {
-        let k = self.read_knobs();
+        self.dispatch_channel(mode, input, channel_idx, &self.read_knobs())
+    }
+
+    fn dispatch_channel(
+        &mut self,
+        mode: WitchMode,
+        input: f32,
+        channel_idx: usize,
+        k: &Knobs,
+    ) -> f32 {
         let params = &self.params;
         let side = if channel_idx == 0 { -1.0 } else { 1.0 };
         let channel = &mut self.channels[channel_idx];
@@ -384,17 +396,23 @@ impl PitchWitch {
     /// dry/wet mix, level trim, safety limit. Bypass crossfade happens
     /// above this, in `process()`.
     fn wet(&mut self, mode: WitchMode, input: f32, channel_idx: usize) -> f32 {
-        self.sync_mode(mode);
-
-        let mix = self.params.mix.smoothed.next();
-        let level_db = self.params.level_db.smoothed.next();
-
-        let out = self.dispatch(mode, input, channel_idx);
-        let channel = &mut self.channels[channel_idx];
-        let mixed = lerp(input, out, mix);
-        safety_limit(mixed * db_to_gain(level_db), &mut channel.safety_env, 1.0, 0.9975)
+        self.begin_frame(mode)(input, channel_idx)
     }
 
+    /// Advance shared smoothers once, then apply the same settings to both channels.
+    fn begin_frame(&mut self, mode: WitchMode) -> impl FnMut(f32, usize) -> f32 + '_ {
+        self.sync_mode(mode);
+        let mix = self.params.mix.smoothed.next();
+        let gain = db_to_gain(self.params.level_db.smoothed.next());
+        let knobs = self.read_knobs();
+        move |input, channel_idx| {
+            let out = self.dispatch_channel(mode, input, channel_idx, &knobs);
+            let mixed = lerp(input, out, mix);
+            safety_limit(mixed * gain, &mut self.channels[channel_idx].safety_env, 1.0, 0.9975)
+        }
+    }
+
+    #[cfg(test)]
     fn process_one(&mut self, input: f32, channel_idx: usize) -> f32 {
         let mode = self.params.mode.value();
         self.wet(mode, input, channel_idx)
@@ -468,6 +486,7 @@ impl Plugin for PitchWitch {
     }
 
     fn reset(&mut self) {
+        self.transition = Default::default();
         self.channels = fresh_channels(self.sample_rate);
     }
 
@@ -477,13 +496,14 @@ impl Plugin for PitchWitch {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        let mode = self.params.mode.value();
         let bypassed = self.params.bypass.value();
-        for (channel_idx, channel) in buffer.as_slice().iter_mut().enumerate().take(MAX_CHANNELS) {
-            for sample in channel.iter_mut() {
-                let input = *sample;
-                let wet = self.process_one(input, channel_idx);
+        if let [left, right, ..] = buffer.as_slice() {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let (wl, wr) = render::render_frame(self, mode, *l, *r);
                 let fade = self.fade_step(bypassed);
-                *sample = Self::mix(input, wet, fade);
+                *l = Self::mix(*l, wl, fade);
+                *r = Self::mix(*r, wr, fade);
             }
         }
         ProcessStatus::Normal

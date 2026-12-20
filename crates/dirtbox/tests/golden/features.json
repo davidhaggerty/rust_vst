@@ -7,8 +7,8 @@
     "bass_sat.impulse": {
       "rms": 0.012485361,
       "peak": 0.6126393,
-      "dc": 0.0005102647,
-      "spectral_centroid": 428.52676,
+      "dc": 0.00051026454,
+      "spectral_centroid": 428.5274,
       "thd": 0.0,
       "tail_seconds": 0.5
     },
@@ -16,23 +16,23 @@
       "rms": 0.27521473,
       "peak": 0.6126393,
       "dc": 0.010828722,
-      "spectral_centroid": 1548.2087,
+      "spectral_centroid": 1548.0592,
       "thd": 0.0,
       "tail_seconds": 0.01
     },
     "bass_sat.sine220": {
       "rms": 0.28689298,
       "peak": 0.6126393,
-      "dc": 0.0003492183,
-      "spectral_centroid": 316.4312,
+      "dc": 0.00034921846,
+      "spectral_centroid": 316.43124,
       "thd": 0.38187128,
       "tail_seconds": 0.01
     },
     "bass_sat.sweep": {
       "rms": 0.28342947,
       "peak": 0.61263937,
-      "dc": 0.0010486956,
-      "spectral_centroid": 294.67227,
+      "dc": 0.0010486951,
+      "spectral_centroid": 294.67276,
       "thd": 0.0,
       "tail_seconds": 0.01
     },
@@ -79,24 +79,24 @@
     "fuzz.noise": {
       "rms": 0.32150474,
       "peak": 0.4915503,
-      "dc": 0.0002980411,
-      "spectral_centroid": 2628.6785,
+      "dc": 0.00029803842,
+      "spectral_centroid": 2628.4194,
       "thd": 0.0,
       "tail_seconds": 0.06
     },
     "fuzz.sine220": {
       "rms": 0.32905796,
-      "peak": 0.42155218,
-      "dc": -0.00007380493,
-      "spectral_centroid": 285.98456,
-      "thd": 0.15676998,
+      "peak": 0.42155206,
+      "dc": -0.00007380588,
+      "spectral_centroid": 285.98578,
+      "thd": 0.15675828,
       "tail_seconds": 0.05
     },
     "fuzz.sweep": {
       "rms": 0.33989623,
       "peak": 0.4696711,
       "dc": 0.0003333346,
-      "spectral_centroid": 234.92198,
+      "spectral_centroid": 234.94307,
       "thd": 0.0,
       "tail_seconds": 0.06
     },

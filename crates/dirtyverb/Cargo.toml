@@ -1,0 +1,22 @@
+[package]
+name = "dirtyverb"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["David J. Haggerty"]
+description = "DirtyVerb: a Rust VST3 driven reverb pedal"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+standalone = ["nice-plug/standalone"]
+
+[[bin]]
+name = "dirtyverb_standalone"
+path = "src/main.rs"
+required-features = ["standalone"]
+
+[dependencies]
+nice-plug = "0.4.2"
+pedal_shared = { path = "../pedal_shared" }

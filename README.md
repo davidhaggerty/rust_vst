@@ -12,35 +12,8 @@ filters and EQ, pitch, dynamics, glitch, or stereo utilities.
 ## Install
 
 Use a **macOS DAW that hosts VST3** and insert the plugin on a stereo track or
-bus. The release build targets Apple Silicon and Intel in one archive; that
-does not imply validation on every Mac or DAW. The source also exports CLAP,
-but the installer and release archive are VST3 only. Windows and Linux builds
-are not packaged or tested here.
-
-### From a release zip
-
-If a macOS build is available on
-[Releases](https://github.com/davidhaggerty/rust_vst/releases), download the
-`rust_vst-<version>-macos-universal.zip` and its matching `SHA256SUMS.txt` into
-the same folder. If there is no binary release yet, [build from source](#from-source).
-
-In Terminal, change to the download folder and replace `VERSION` with the
-version in the archive’s filename:
-
-```bash
-shasum -a 256 -c SHA256SUMS.txt &&
-  mkdir rust_vst-release &&
-  unzip rust_vst-VERSION-macos-universal.zip -d rust_vst-release &&
-  cd rust_vst-release && ./install.sh
-```
-
-If the checksum fails, stop and download the files again. A matching checksum
-checks the archive against the published digest; it does not authenticate the
-publisher. The installer requires no `sudo`. It replaces matching bundles in
-`~/Library/Audio/Plug-Ins/VST3` and attempts to clear their quarantine attributes,
-so only run it on a release you trust. Use `./install.sh --list` to preview or
-`./install.sh --dest /path/to/VST3` to choose another destination. After installing,
-restart your DAW or rescan its plugins.
+bus. Build from source on macOS. The installer packages VST3 only, although
+the source also exports CLAP. Windows and Linux builds are not packaged or tested here.
 
 ### From source
 
@@ -52,6 +25,9 @@ git clone https://github.com/davidhaggerty/rust_vst.git
 cd rust_vst
 ./scripts/install.sh --build
 ```
+
+The installer writes to `~/Library/Audio/Plug-Ins/VST3` without `sudo`. Restart
+your DAW or rescan its plugins after installation.
 
 Use `./scripts/install.sh --only timemachine --build` to install just one plugin.
 First-generation VST3 and CLAP bundles are kept unless you explicitly pass
@@ -92,6 +68,26 @@ render of the default editor. FilterQueen also has a [Tilt response preview](ass
 
 <!-- END GENERATED CATALOG -->
 
+### Sound and controls
+
+- **DirtBox → 1x / 2x:** 1x is the default. Select 2x to reduce aliasing from
+  drive stages at the cost of more CPU. Switching resets the drive state.
+- **ModPod → Flanger:** Manual sets the moving head relative to a 10 ms
+  reference. Depth sweeps through zero near the center without flipping
+  polarity. The reference delay is part of the effect; Mix at zero is dry.
+- **TimeMachine → Stutter:** Time captures 5–200 ms, including when synced.
+  At Speed 1x the captured segment plays twice before the next refresh.
+- **FilterQueen → Env Filter:** Source blends the input envelope with the LFO.
+  Attack and Release share their settings with Auto-Wah. Turn Source fully
+  toward the envelope to hear their full effect.
+- **TimeMachine → Cascade:** the first echo stays at the original pitch. Set
+  Feedback above zero and Cascade to +12 semitones to hear each repeat climb
+  an octave. Set Cascade to zero for unshifted repeats.
+- **PitchWitch → Shift:** center Shift (0.50) and set Cents and Width to zero
+  for unison. Width detunes the two channels in opposite directions.
+  Check Level when reopening older projects: corrected crossfades can make
+  shifted voices and TimeMachine’s Reverse mode louder.
+
 ### Tempo sync
 
 Where a **Free / Sync** switch is available, Free uses the knob and Sync uses
@@ -113,8 +109,8 @@ not follow the project tempo.
 
 - **The plugins declare stereo input and output.** Mono insert availability
   depends on how your DAW routes plugins with stereo buses.
-- **Mode changes can be audible.** They reset effect state, cut any existing
-  tail, and can allocate on the audio thread. Change modes outside playback or
+- **Mode changes use a 5 ms ramp** from the previous output. They cut the
+  previous tail and can allocate on the audio thread. Change modes outside playback or
   recording if you need an uninterrupted take. Bypass uses a short crossfade.
 - **Higher sample rates can use more memory.** Delay buffers sized by duration
   hold more samples at higher rates. See the [offline DSP measurements](docs/DSP_MEASUREMENTS.md)
@@ -122,9 +118,12 @@ not follow the project tempo.
 
 ## Development
 
+DirtyVerb is an experimental driven reverb. Build it with `cargo build -p dirtyverb`.
+It is tested in the workspace but not in the nine-plugin installer or gallery.
+
 CI checks formatting, Clippy, the generated catalog, and tests on macOS. It is
 manual only — `gh workflow run ci.yml` — so pushes never spend Actions minutes.
-Run the same commands locally before merging:
+To run the tests and bundle one plugin locally:
 
 ```bash
 cargo test --locked --workspace --all-targets
@@ -155,16 +154,6 @@ Screen Recording permissions. It does not test host embedding or interaction.
 cargo run --locked -p ui_shots --release                    # update all gallery PNGs
 cargo run --locked -p ui_shots --release -- --only dirtbox  # update one
 ```
-
-### Releasing
-
-Follow the [release checklist](TESTING.md#before-publishing) before pushing a
-`v<version>` tag. The [release workflow](.github/workflows/release.yml) builds
-from the tag. See [signing and notarization](AGENTS.md#signing-and-notarization)
-for the optional credentialed steps. A universal build is not necessarily signed
-or notarized. Released tags are immutable. To replace assets for an existing
-tag, run `gh workflow run release.yml -f version=<version>` (without `v`); the
-workflow checks out that tag and updates its assets in place.
 
 ## License
 

@@ -71,9 +71,14 @@ pub fn box_at(sample_rate: f32) -> ModPod {
 /// One stereo frame routed the way `Plugin::process` routes it: the stereo-pair
 /// modes take the paired path, everything else runs per channel.
 pub fn render_frame(box_: &mut ModPod, mode: ModMode, left: f32, right: f32) -> (f32, f32) {
-    if mode.is_stereo() {
-        box_.process_stereo(mode, left, right)
-    } else {
-        (box_.wet(mode, left, 0), box_.wet(mode, right, 1))
-    }
+    let changed = box_.last_mode != mode;
+    let frame = {
+        if mode.is_stereo() {
+            box_.process_stereo(mode, left, right)
+        } else {
+            let mut wet = box_.begin_frame(mode);
+            (wet(left, 0), wet(right, 1))
+        }
+    };
+    box_.transition.apply(changed, frame, box_.sample_rate)
 }

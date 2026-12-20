@@ -16,11 +16,11 @@
 //! jumps are inaudibly crossfaded. Layout:
 //!
 //! - Ring buffer `N` (power of two, ~186 ms at 44.1 kHz).
-//! - Window period `P = N/2`.
+//! - Window period `P = N/2` at 48 kHz, scaled before rounding ring capacity.
 //! - Per-sample: write input, then `d += (1 - ratio)` (in samples), wrap `d`
 //!   into `[0, P)`, read at `x = w - d` with linear interpolation.
 
-use pedal_shared::{rate_samples_pow2, read_ring, TUNING_RATE};
+use pedal_shared::{rate_samples_pow2, TUNING_RATE};
 
 /// Ring buffer size (power of two — required by `read_ring`).
 pub const BUFFER_SIZE: usize = 8192;
@@ -39,18 +39,18 @@ pub struct State {
     /// Voice offsets (samples, in `[0, PERIOD)`). Kept exactly `PERIOD/2`
     /// apart so the windows always sum to 1.
     pub d0: f32,
-    pub d1: f32,
+    period: f32,
 }
 
 impl State {
     /// State for `sample_rate`. The ring holds a *duration*, and the window
-    /// period is half of it, so at 96 kHz the window is the same number of
+    /// period scales independently of ring padding, keeping the same number of
     /// milliseconds instead of half of them (which is what made the shifted
     /// pitch and its first echo drift with the host rate).
     pub fn new(sample_rate: f32) -> Self {
         let len = rate_samples_pow2(BUFFER_SIZE, sample_rate);
-        let period = len as f32 * 0.5;
-        Self { buffer: vec![0.0; len], write_idx: 0, d0: period * 0.25, d1: period * 0.75 }
+        let period = super::window_samples(BUFFER_SIZE, sample_rate);
+        Self { buffer: vec![0.0; len], write_idx: 0, period, d0: period * 0.25 }
     }
 }
 
@@ -71,46 +71,14 @@ pub fn ratio_from_st(shift_st: f32, cents: f32) -> f32 {
 /// (1.0 = unity; > 1 shifts up, < 1 shifts down).
 pub fn process(input: f32, state: &mut State, ratio: f32) -> f32 {
     let mask = state.buffer.len() - 1;
-    let period = state.buffer.len() as f32 * 0.5;
+    let period = state.period;
 
     // Write first so a zero-delay read (d -> 0) sees the current sample.
     state.buffer[state.write_idx] = input;
     state.write_idx = (state.write_idx + 1) & mask;
 
-    let w = state.write_idx as f32;
-
-    // Advance both voice offsets; they share the same rate so their relative
-    // spacing (and the window-sum invariant) is preserved exactly.
-    let step = 1.0 - ratio;
-    state.d0 += step;
-    state.d1 += step;
-
-    wrap_state(state, period);
-
-    let out0 = read_ring(&state.buffer, w - state.d0) * window_gain(state.d0, period);
-    let out1 = read_ring(&state.buffer, w - state.d1) * window_gain(state.d1, period);
-
-    (out0 + out1) * 0.5
-}
-
-/// Wrap both voice offsets back into `[0, PERIOD)` after advancing, where
-/// `PERIOD` is half the live ring, not a sample count tuned at 48 kHz.
-fn wrap_state(state: &mut State, period: f32) {
-    if state.d0 >= period {
-        state.d0 -= period;
-        state.d1 -= period;
-    } else if state.d0 < 0.0 {
-        state.d0 += period;
-        state.d1 += period;
-    }
-    debug_assert!((state.d0 - state.d1).abs() - period * 0.5 < 0.001);
-}
-
-/// Raised-cosine window: 0 at the wrap points, 1 at the center.
-#[inline]
-fn window_gain(d: f32, period: f32) -> f32 {
-    let phi = (d / period).clamp(0.0, 1.0);
-    (std::f32::consts::PI * phi).sin().powi(2)
+    let w = state.write_idx as f32 - 1.0;
+    super::shift_sample(input, &state.buffer, w, &mut state.d0, period, ratio)
 }
 
 #[cfg(test)]
@@ -145,17 +113,25 @@ mod tests {
     }
 
     #[test]
+    fn window_duration_ignores_ring_padding() {
+        for sr in [44100.0, 48000.0, 88200.0, 96000.0] {
+            let state = State::new(sr);
+            assert!((state.period / sr - 4096.0 / 48000.0).abs() < 1e-6);
+            assert!(state.period <= state.buffer.len() as f32);
+        }
+    }
+
+    #[test]
     fn unity_ratio_preserves_frequency() {
-        // ratio = 1 => the offsets never move and both voices read static
-        // positions, so the output is a fixed sum of two 220 Hz copies —
-        // same pitch, constant amplitude (no AM), just phase-shifted.
         let sr = 44_100.0;
         let mut state = State::default();
         let n = 2 * sr as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let input = (std::f32::consts::TAU * 220.0 * i as f32 / sr).sin();
-            out.push(process(input, &mut state, 1.0));
+            let y = process(input, &mut state, 1.0);
+            assert_eq!(y, input);
+            out.push(y);
         }
         let crossing_hz = crossings(&out, n / 4, n, sr);
         assert!(
@@ -198,7 +174,8 @@ mod tests {
         for i in 0..=4096 {
             let d0 = i as f32;
             let d1 = d0 + period * 0.5;
-            let sum = window_gain(d0, period) + window_gain(d1 % period, period);
+            let sum = pedal_shared::window_gain(d0, period)
+                + pedal_shared::window_gain(d1 % period, period);
             assert!((sum - 1.0).abs() < 1e-4, "window sum at d0={d0} is {sum}, want 1");
         }
     }

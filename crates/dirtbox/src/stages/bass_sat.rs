@@ -49,6 +49,7 @@ pub(crate) fn process(input: f32, state: &mut State, sample_rate: f32, params: P
     let attack = 0.005 + squash * 0.08;
     let release = 0.0007 + (1.0 - squash) * 0.004;
     let env_coeff = if detector > state.comp_env { attack } else { release };
+    let env_coeff = 1.0 - (1.0 - env_coeff).powf(48000.0 / sample_rate);
     state.comp_env += (detector - state.comp_env) * env_coeff;
 
     let threshold = 0.44 - squash * if params.mode_brutal { 0.30 } else { 0.24 };
@@ -63,8 +64,8 @@ pub(crate) fn process(input: f32, state: &mut State, sample_rate: f32, params: P
     let compressed = sat * comp_gain;
 
     let limit = if params.mode_brutal { 0.70 } else { 0.80 };
-    let lim_release = if params.mode_brutal { 0.9965 } else { 0.995 };
-    state.lim_env *= lim_release;
+    let lim_release: f32 = if params.mode_brutal { 0.9965 } else { 0.995 };
+    state.lim_env *= lim_release.powf(48000.0 / sample_rate);
     if compressed.abs() > state.lim_env {
         state.lim_env = compressed.abs();
     }

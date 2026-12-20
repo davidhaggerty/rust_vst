@@ -16,7 +16,7 @@ pub struct State {
     pub buffer: Vec<f32>,
     pub write_idx: usize,
     pub tone_state: f32,
-    pub fb_tap: f32,
+    tap_delay: f32,
 }
 
 impl State {
@@ -27,7 +27,7 @@ impl State {
             buffer: vec![0.0; rate_samples_pow2(BUFFER_SIZE, sample_rate)],
             write_idx: 0,
             tone_state: 0.0,
-            fb_tap: 0.0,
+            tap_delay: 0.0,
         }
     }
 
@@ -35,7 +35,7 @@ impl State {
         self.buffer.fill(0.0);
         self.write_idx = 0;
         self.tone_state = 0.0;
-        self.fb_tap = 0.0;
+        self.tap_delay = 0.0;
     }
 }
 
@@ -72,14 +72,20 @@ pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32)
     let read_pos = state.write_idx as f32 - delay;
     let wet = read_ring(&state.buffer, read_pos);
 
-    // Cascade: pitch-shift the feedback tap up by the interval. A simple
-    // pitch shifter on the tap is expensive per sample; instead we shape the
-    // tap with a *fractional* read that advances at the ratio — a light
-    // octave-ish bend on the repeats. Here we keep it simple and audible:
-    // the tap is read at a ratio-adjusted position so repeats glide upward.
-    let ratio = ratio_from_st(params.cascade_st.clamp(0.0, 12.0));
-    let tap_pos = (state.write_idx as f32 - delay * ratio).max(0.0);
-    let cascade_tap = read_ring(&state.buffer, tap_pos);
+    // Sweep two taps behind the main read head. Decreasing their delay by
+    // ratio - 1 each frame plays the feedback at ratio times the input speed.
+    // Crossfade opposite phases so neither tap is audible when it wraps.
+    let shift = params.cascade_st.clamp(0.0, 12.0);
+    let span = (0.040 * sr).max(4.0);
+    let shifted = pedal_shared::read_windowed_pair(
+        &state.buffer,
+        read_pos,
+        &mut state.tap_delay,
+        span,
+        ratio_from_st(shift),
+    );
+    // Ease back to a plain delay at unison, even after automating the interval.
+    let cascade_tap = pedal_shared::lerp(wet, shifted, (shift * 10.0).min(1.0));
 
     // Tone the feedback.
     let cutoff = 500.0 + params.tone * 7_000.0;
@@ -87,7 +93,6 @@ pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32)
 
     state.buffer[state.write_idx] = input + state.tone_state * params.feedback.clamp(0.0, 0.9);
     state.write_idx = (state.write_idx + 1) & (state.buffer.len() - 1);
-    state.fb_tap = wet;
 
     wet
 }
@@ -121,6 +126,40 @@ mod tests {
             ((peak_at as isize - time as isize).abs() as f32 / time as f32) < 0.05,
             "echo at ~{time}, got {peak_at}"
         );
+    }
+
+    #[test]
+    fn feedback_wraps_without_holding_the_first_sample() {
+        let mut state = State::default();
+        let p = params(50.0, 0.7, 0.0, 1.0);
+        for i in 0..4800 {
+            let y = process(if i == 0 { 1.0 } else { 0.0 }, &mut state, &p, 48000.0);
+            assert_eq!(y, if i == 2400 { 1.0 } else { 0.0 });
+        }
+    }
+
+    #[test]
+    fn octave_shifts_second_echo_across_ring_wrap() {
+        for sr in [44100, 48000, 96000] {
+            let mut state = State::new(sr as f32);
+            state.write_idx = state.buffer.len() - sr / 10;
+            let p = params(200.0, 0.7, 12.0, 1.0);
+            let mut crossings = 0;
+            let mut prev = 0.0;
+            for i in 0..sr * 55 / 100 {
+                let x = if i < sr / 6 {
+                    (std::f32::consts::TAU * 500.0 * i as f32 / sr as f32).sin()
+                } else {
+                    0.0
+                };
+                let y = process(x, &mut state, &p, sr as f32);
+                if i >= sr * 45 / 100 && prev <= 0.0 && y > 0.0 {
+                    crossings += 1;
+                }
+                prev = y;
+            }
+            assert!((99..=101).contains(&crossings), "{sr}: {crossings}");
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@
 //! reversed (the "reverse length"), and an octave-up mode doubles the read
 //! speed for the soaring -2x reverse.
 
-use pedal_shared::{rate_samples_pow2, read_ring, TUNING_RATE};
+use pedal_shared::{rate_samples_pow2, TUNING_RATE};
 
 /// Ring capacity at [`TUNING_RATE`] (a fixed *duration* of history).
 pub const BUFFER_SIZE: usize = 32768;
@@ -18,7 +18,6 @@ pub struct State {
     pub write_idx: usize,
     /// Voice offsets (kept exactly half a period apart).
     pub d0: f32,
-    pub d1: f32,
     /// Wet-path tone filter state.
     pub wet_filter: f32,
 }
@@ -30,7 +29,7 @@ impl State {
     pub fn new(sample_rate: f32) -> Self {
         let buffer = vec![0.0; rate_samples_pow2(BUFFER_SIZE, sample_rate).max(2)];
         let period = (buffer.len() / 2) as f32;
-        Self { buffer, write_idx: 0, d0: period * 0.25, d1: period * 0.75, wet_filter: 0.0 }
+        Self { buffer, write_idx: 0, d0: period * 0.25, wet_filter: 0.0 }
     }
 
     pub fn clear(&mut self) {
@@ -39,7 +38,6 @@ impl State {
         self.wet_filter = 0.0;
         let period = (self.buffer.len() / 2) as f32;
         self.d0 = period * 0.25;
-        self.d1 = period * 0.75;
     }
 }
 
@@ -64,12 +62,6 @@ pub fn span_to_samples(span_ms: f32, sample_rate: f32) -> f32 {
     span_ms.clamp(0.0, 400.0) * 0.001 * sample_rate.max(1.0)
 }
 
-#[inline]
-fn window_gain(d: f32, span: f32) -> f32 {
-    let phi = (d / span).clamp(0.0, 1.0);
-    (std::f32::consts::PI * phi).sin().powi(2)
-}
-
 /// Process one sample, returning the reversed wet signal.
 pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32) -> f32 {
     let sr = sample_rate.max(1.0);
@@ -86,24 +78,8 @@ pub fn process(input: f32, state: &mut State, params: &Params, sample_rate: f32)
     let mask = state.buffer.len() - 1;
     state.buffer[state.write_idx] = input;
     state.write_idx = (state.write_idx + 1) & mask;
-    let w = state.write_idx as f32;
-
-    // Keep the voice spacing exactly half a period (they share the same
-    // wrap, so the windows still sum to 1).
-    let step = 1.0 - ratio; // 2.0 or 3.0
-    state.d0 += step;
-    state.d1 += step;
-    if state.d0 >= span {
-        state.d0 -= span;
-        state.d1 -= span;
-    } else if state.d0 < 0.0 {
-        state.d0 += span;
-        state.d1 += span;
-    }
-
-    let out0 = read_ring(&state.buffer, w - state.d0) * window_gain(state.d0, span);
-    let out1 = read_ring(&state.buffer, w - state.d1) * window_gain(state.d1, span);
-    let wet = (out0 + out1) * 0.5;
+    let w = state.write_idx as f32 - 1.0;
+    let wet = pedal_shared::read_windowed_pair(&state.buffer, w, &mut state.d0, span, ratio);
 
     // Warm tone on the wet path.
     let cutoff = 400.0 + params.tone * 12_000.0;

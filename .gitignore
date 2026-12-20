@@ -19,3 +19,7 @@ assets/.DS_Store
 # Untracked working material — plans, audits, investigations
 /docs/scratch/
 /.scratch/
+
+# OxAgent local state (thread workspaces, session scratch)
+/.workspaces/
+/.oxagent/

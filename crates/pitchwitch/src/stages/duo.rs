@@ -6,7 +6,7 @@
 //! two-part harmony stacked on the input — thirds and fifths, octaves, or
 //! any pair of intervals.
 
-use pedal_shared::{rate_samples_pow2, read_ring, TUNING_RATE};
+use pedal_shared::{rate_samples_pow2, TUNING_RATE};
 
 pub const BUFFER_SIZE: usize = 8192; // power of two
 
@@ -21,7 +21,7 @@ pub struct Voice {
     pub buffer: Vec<f32>,
     pub write_idx: usize,
     pub d0: f32,
-    pub d1: f32,
+    period: f32,
 }
 
 impl Voice {
@@ -29,8 +29,8 @@ impl Voice {
     /// the same length in milliseconds at every rate.
     pub fn new(sample_rate: f32) -> Self {
         let len = rate_samples_pow2(BUFFER_SIZE, sample_rate);
-        let period = len as f32 * 0.5;
-        Self { buffer: vec![0.0; len], write_idx: 0, d0: period * 0.25, d1: period * 0.75 }
+        let period = super::window_samples(BUFFER_SIZE, sample_rate);
+        Self { buffer: vec![0.0; len], write_idx: 0, period, d0: period * 0.25 }
     }
 }
 
@@ -75,26 +75,11 @@ pub fn ratio_from_st(shift_st: f32) -> f32 {
 /// Shift one sample through a voice.
 fn shift_voice(input: f32, voice: &mut Voice, ratio: f32) -> f32 {
     let mask = voice.buffer.len() - 1;
-    let period = voice.buffer.len() as f32 * 0.5;
+    let period = voice.period;
     voice.buffer[voice.write_idx] = input;
     voice.write_idx = (voice.write_idx + 1) & mask;
-    let w = voice.write_idx as f32;
-
-    let step = 1.0 - ratio;
-    voice.d0 += step;
-    voice.d1 += step;
-    if voice.d0 >= period {
-        voice.d0 -= period;
-        voice.d1 -= period;
-    } else if voice.d0 < 0.0 {
-        voice.d0 += period;
-        voice.d1 += period;
-    }
-
-    let win = |d: f32| (std::f32::consts::PI * (d / period).clamp(0.0, 1.0)).sin().powi(2);
-    let out0 = read_ring(&voice.buffer, w - voice.d0) * win(voice.d0);
-    let out1 = read_ring(&voice.buffer, w - voice.d1) * win(voice.d1);
-    (out0 + out1) * 0.5
+    let w = voice.write_idx as f32 - 1.0;
+    super::shift_sample(input, &voice.buffer, w, &mut voice.d0, period, ratio)
 }
 
 /// Process one sample.

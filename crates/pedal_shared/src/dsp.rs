@@ -140,6 +140,25 @@ pub fn window_gain(d: f32, period: f32) -> f32 {
     (std::f32::consts::PI * phi).sin().powi(2)
 }
 
+/// Read two moving taps from a power-of-two ring. `head` points to the
+/// sample just written. Derive the second delay from the first so they stay
+/// exactly half a window apart even when the window length changes.
+#[inline]
+pub fn read_windowed_pair(
+    buffer: &[f32],
+    head: f32,
+    delay: &mut f32,
+    period: f32,
+    ratio: f32,
+) -> f32 {
+    *delay = (*delay + (1.0 - ratio)).rem_euclid(period);
+    let half = period * 0.5;
+    let other = if *delay < half { *delay + half } else { *delay - half };
+    let a = read_ring(buffer, head - *delay);
+    let b = read_ring(buffer, head - other);
+    lerp(b, a, window_gain(*delay, period))
+}
+
 /// Fast Pade-approximant `tanh`. Accurate to ~0.1 dB for `|x| < 3`; input is
 /// clamped to `[-4, 4]` and the output to `[-1, 1]` so it can't diverge for
 /// large drives.
@@ -812,9 +831,88 @@ mod ring_mod_tests {
     }
 }
 
+/// Two polyphase all-pass branches for a steep, low-latency half-band
+/// filter. Each section implements (a + z^-1) / (1 + a z^-1).
+#[derive(Clone, Default)]
+pub struct HalfBand2x {
+    even: [f32; 3],
+    odd: [f32; 3],
+    previous_odd: f32,
+}
+
+impl HalfBand2x {
+    fn branches(&mut self, a: f32, b: f32) -> [f32; 2] {
+        fn cascade(mut x: f32, state: &mut [f32; 3], coefficients: [f32; 3]) -> f32 {
+            for (z, k) in state.iter_mut().zip(coefficients) {
+                let y = k * x + *z;
+                *z = x - k * y;
+                x = y;
+            }
+            x
+        }
+        [
+            cascade(a, &mut self.even, [0.036681503, 0.561099, 0.8922608]),
+            cascade(b, &mut self.odd, [0.27463177, 0.76974183, 0.96209455]),
+        ]
+    }
+
+    pub fn up(&mut self, x: f32) -> [f32; 2] {
+        self.branches(x, x)
+    }
+
+    pub fn down(&mut self, [a, b]: [f32; 2]) -> f32 {
+        let delayed = std::mem::replace(&mut self.previous_odd, b);
+        let [even, odd] = self.branches(a, delayed);
+        (even + odd) * 0.5
+    }
+}
+
+/// Match the previous output on a mode switch and fade to the new mode
+/// over five milliseconds. No second effect instance or tail allocation.
+#[derive(Clone, Default)]
+pub struct ModeTransition {
+    previous: Option<(f32, f32)>,
+    start: (f32, f32),
+    remaining: f32,
+}
+
+impl ModeTransition {
+    pub fn apply(&mut self, changed: bool, frame: (f32, f32), rate: f32) -> (f32, f32) {
+        if changed {
+            if let Some(last) = self.previous {
+                self.start = last;
+                self.remaining = 1.0;
+            }
+        }
+        let mut out = frame;
+        if self.remaining > 0.0 {
+            let weight = self.remaining * self.remaining * (3.0 - 2.0 * self.remaining);
+            out.0 = lerp(frame.0, self.start.0, weight);
+            out.1 = lerp(frame.1, self.start.1, weight);
+            self.remaining = (self.remaining - 200.0 / rate.max(1.0)).max(0.0);
+        }
+        self.previous = Some(out);
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_taps_never_drop_constant_input() {
+        let mut delay = 543.0;
+        for ratio in [-2.0, -1.0, 0.5, 1.12, 2.0] {
+            for i in 0..2048 {
+                let period = if i < 800 { 117.5 } else { 64.0 };
+                let y =
+                    read_windowed_pair(&[1.0; 256], (i % 256) as f32, &mut delay, period, ratio);
+                assert_eq!(y, 1.0);
+                assert!((0.0..period).contains(&delay));
+            }
+        }
+    }
 
     #[test]
     fn fast_tanh_matches_std_within_tolerance() {
