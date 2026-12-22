@@ -7,7 +7,7 @@ status = "untested"
 [[pedal]]
 crate = "timemachine"
 plugin = "TimeMachine"
-modes = "Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter"
+modes = "Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter · Sparkle"
 status = "untested"
 
 [[pedal]]

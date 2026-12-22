@@ -159,6 +159,53 @@ pub fn read_windowed_pair(
     lerp(b, a, window_gain(*delay, period))
 }
 
+/// Splice window for [`read_splice_pair`]: `1` for the primary voice except
+/// across its wrap point (`d` near `0` or `period`, where its read jumps by a
+/// whole `period`), falling to `0` over `2 * ramp` so the companion voice —
+/// which wraps elsewhere in the cycle — carries the signal through the jump.
+///
+/// Unlike [`window_gain`] the voices are not mixed continuously: outside the
+/// ramps only one voice is present, so a sustained tone keeps a coherent
+/// shifted carrier instead of beating against its half-period twin at the
+/// window rate.
+#[inline]
+pub fn splice_window_gain(d: f32, period: f32, ramp: f32) -> f32 {
+    let period = period.max(1.0);
+    let ramp = ramp.clamp(1e-3, period * 0.25);
+    let d = d.rem_euclid(period);
+    let dist = d.min(period - d);
+    smoothstep(ramp, ramp * 2.0, dist)
+}
+
+/// Two-voice splice-window read: [`read_windowed_pair`]'s pitch shift with the
+/// crossfades moved to the wrap points. The primary tap sweeps at
+/// `1.0 - ratio` samples per sample; whenever its read wraps by a full
+/// `period`, the companion tap — `period / 8` of content behind and wrapping
+/// elsewhere in the cycle — takes over for a short smoothstep ramp.
+///
+/// The companion lead is deliberately small: during the ramps the two taps
+/// hold nearly the same content, so the crossfade blends instead of dipping.
+/// `ramp` is a fixed fraction of the window (about 3%, clamped to 1.5-5%)
+/// scaled by how fast the tap sweeps, and stays under half the companion
+/// lead so the companion's own wrap always lands where it is silent.
+#[inline]
+pub fn read_splice_pair(
+    buffer: &[f32],
+    head: f32,
+    delay: &mut f32,
+    period: f32,
+    ratio: f32,
+) -> f32 {
+    let period = period.max(1.0);
+    *delay = (*delay + (1.0 - ratio)).rem_euclid(period);
+    let tap = period * 0.125;
+    let ramp = (period * 0.03 * (1.0 - ratio).abs()).clamp(period * 0.015, tap * 0.4);
+    let other = (*delay + tap).rem_euclid(period);
+    let a = read_ring(buffer, head - *delay);
+    let b = read_ring(buffer, head - other);
+    lerp(b, a, splice_window_gain(*delay, period, ramp))
+}
+
 /// Fast Pade-approximant `tanh`. Accurate to ~0.1 dB for `|x| < 3`; input is
 /// clamped to `[-4, 4]` and the output to `[-1, 1]` so it can't diverge for
 /// large drives.
@@ -912,6 +959,62 @@ mod tests {
                 assert!((0.0..period).contains(&delay));
             }
         }
+    }
+
+    #[test]
+    fn spliced_taps_never_drop_constant_input() {
+        let mut delay = 543.0;
+        for ratio in [-2.0, -1.0, 0.5, 1.12, 2.0] {
+            for i in 0..2048 {
+                let period = if i < 800 { 117.5 } else { 64.0 };
+                let y = read_splice_pair(&[1.0; 256], (i % 256) as f32, &mut delay, period, ratio);
+                assert_eq!(y, 1.0);
+                assert!((0.0..period).contains(&delay));
+            }
+        }
+    }
+
+    /// Goertzel magnitude of `hz` over `samples`, normalized so a full-scale
+    /// sine at `hz` reads ~1.
+    fn tone_magnitude(samples: &[f32], hz: f32, sample_rate: f32) -> f32 {
+        let c = 2.0 * (std::f32::consts::TAU * hz / sample_rate).cos();
+        let (mut s1, mut s2) = (0.0f32, 0.0f32);
+        for &v in samples {
+            let s0 = v + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        2.0 * (s1 * s1 + s2 * s2 - c * s1 * s2).sqrt() / samples.len() as f32
+    }
+
+    /// A sustained 220 Hz tone shifted up an octave must come out as a
+    /// coherent 440 Hz line. A delay-line shifter's read wraps by one whole
+    /// window, so its pitch error is bounded by `SR / period`: the long ring
+    /// (65536 samples, as Sparkle's pitch buffer uses) keeps the carrier
+    /// intact, while a short window smears it away.
+    #[test]
+    fn spliced_shift_preserves_the_shifted_carrier() {
+        let sample_rate = 48_000.0;
+        let run = |buffer_len: usize| {
+            let period = buffer_len as f32 * 0.5;
+            let mut buffer = vec![0.0f32; buffer_len];
+            let mut delay = period * 0.25;
+            let mut out = vec![0.0f32; 96_000];
+            for (i, y) in out.iter_mut().enumerate() {
+                buffer[i % buffer_len] =
+                    0.5 * (std::f32::consts::TAU * 220.0 * i as f32 / sample_rate).sin();
+                let head = (i % buffer_len) as f32;
+                *y = read_splice_pair(&buffer, head, &mut delay, period, 2.0);
+            }
+            tone_magnitude(&out[48_000..], 440.0, sample_rate)
+        };
+        let long = run(65_536);
+        let short = run(4_096);
+        assert!(long > 0.25, "the octave carrier must survive the shift: {long}");
+        assert!(
+            long > short * 4.0,
+            "a long window keeps the carrier where a short one smears it: {long} vs {short}"
+        );
     }
 
     #[test]

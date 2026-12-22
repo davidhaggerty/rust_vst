@@ -1,4 +1,4 @@
-//! PitchWitch — a 5-mode pitch box. One `WitchMode` enum param picks which
+//! PitchWitch — pitch box. One `WitchMode` enum param picks which
 //! stage chain runs; every mode is a verbatim copy of the source pedal,
 //! whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -545,7 +545,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &PitchWitchParam
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("PITCH WITCH").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("5-Mode Pitch Station")
+                        egui::RichText::new("Pitch Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(226, 240, 230)),
                     );
@@ -615,8 +615,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &PitchWitchParam
 
 impl ClapPlugin for PitchWitch {
     const CLAP_ID: &'static str = "com.dhaggerty.pitchwitch";
-    const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("PitchWitch: a 5-mode pitch multi-effect box");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("PitchWitch: a pitch multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

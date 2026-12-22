@@ -1,10 +1,10 @@
 [package]
 name = "dsp_audit"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "Offline measurement harness for the nine pedal boxes (not shipped as a plugin)"
+description = "Offline measurement harness for the pedal boxes (not shipped as a plugin)"
 publish = false
 default-run = "dsp_audit"
 

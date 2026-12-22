@@ -10,7 +10,7 @@
 //! build/close hook pair plus a `ui()` method that receives own `Ui`. This
 //! module wraps a single draw closure into that trait, so the window plumbing
 //! — repaint notifier, settings, parameter setter — lives here once instead of
-//! in all 74 pedals.
+//! in every pedal.
 //!
 //! Call sites use [`pedal_editor`] in `Plugin::editor()`, [`EditorState`] for
 //! the persisted `#[persist = "editor-state"]` field, and [`PedalEguiEditor`]

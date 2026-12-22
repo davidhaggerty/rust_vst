@@ -1,10 +1,10 @@
 [package]
 name = "timemachine"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "TimeMachine: an 11-mode delay and echo multi-effect box"
+description = "TimeMachine: a delay and echo multi-effect box"
 
 [lib]
 crate-type = ["cdylib", "lib"]

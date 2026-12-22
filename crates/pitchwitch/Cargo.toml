@@ -1,10 +1,10 @@
 [package]
 name = "pitchwitch"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "PitchWitch: a 5-mode pitch multi-effect box (shift, harmonize, tape-stop, bend, sub-octave)"
+description = "PitchWitch: a pitch multi-effect box"
 
 [lib]
 crate-type = ["cdylib", "lib"]

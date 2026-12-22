@@ -1,4 +1,4 @@
-//! TimeMachine — an 11-in-1 delay & echo box. One `TimeMode` enum param
+//! TimeMachine — delay & echo box. One `TimeMode` enum param
 //! picks which stage chain runs; every mode is a verbatim copy of the source
 //! pedal, whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -6,7 +6,8 @@
 //! Delay ← echowave, Dual ← dualecho, Shimmer ← halodelay, Tape ← reelecho,
 //! Lo-Fi ← dustdelay, Freeze ← echohold, Cascade ← echocascade, Ducking ←
 //! delayduck, Ping-Pong ← bouncepong, Reverse ← rewind, Stutter ←
-//! stutterbug. (`tapeloop` stays solo — its transport UI and RAM buffer are
+//! stutterbug, Sparkle ← crystalline shimmer/ring-mod delay (original).
+//! (`tapeloop` stays solo — its transport UI and RAM buffer are
 //! a pedal within a pedal.)
 
 use std::num::NonZeroU32;
@@ -26,8 +27,9 @@ const MAX_CHANNELS: usize = 2;
 /// Default delay time, in the middle of the Delay mode's window.
 const DEFAULT_TIME_MS: f32 = 700.0;
 
-/// The eleven delay flavors in the box. The `#[id]`s freeze at first
-/// release: they are what hosts store in automation lanes.
+/// The delay flavors in the box. The `#[id]`s freeze at first
+/// release: they are what hosts store in automation lanes. New modes are
+/// appended so existing enum indices keep their automation slots.
 #[derive(Enum, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TimeMode {
     #[id = "delay"]
@@ -52,6 +54,8 @@ pub enum TimeMode {
     Reverse,
     #[id = "stutter"]
     Stutter,
+    #[id = "sparkle"]
+    Sparkle,
 }
 
 impl TimeMode {
@@ -68,10 +72,11 @@ impl TimeMode {
             TimeMode::PingPong => "Ping-Pong",
             TimeMode::Reverse => "Reverse",
             TimeMode::Stutter => "Stutter",
+            TimeMode::Sparkle => "Sparkle",
         }
     }
 
-    pub fn all() -> [TimeMode; 11] {
+    pub fn all() -> [TimeMode; 12] {
         [
             TimeMode::Delay,
             TimeMode::Dual,
@@ -84,6 +89,7 @@ impl TimeMode {
             TimeMode::PingPong,
             TimeMode::Reverse,
             TimeMode::Stutter,
+            TimeMode::Sparkle,
         ]
     }
 
@@ -113,7 +119,7 @@ impl TimeMode {
     fn time_range_ms(self) -> (f32, f32) {
         match self {
             TimeMode::Delay => (1.0, 1_000.0),
-            TimeMode::Dual | TimeMode::LoFi => (20.0, 1_200.0),
+            TimeMode::Dual | TimeMode::LoFi | TimeMode::Sparkle => (20.0, 1_200.0),
             TimeMode::PingPong => (1.0, 1_200.0),
             TimeMode::Reverse => (40.0, 400.0),
             TimeMode::Stutter => (5.0, 200.0),
@@ -167,6 +173,7 @@ struct ChannelState {
     duck: stages::duck::State,
     reverse: stages::reverse::State,
     stutter: stages::stutter::State,
+    sparkle: stages::sparkle::State,
     safety_env: f32,
 }
 
@@ -175,6 +182,10 @@ impl ChannelState {
     /// *duration*, so they are all sized from the host rate — otherwise a
     /// 96 kHz host gets half the delay range and half the loop lengths.
     fn new(sample_rate: f32) -> Self {
+        Self::new_seeded(sample_rate, 0)
+    }
+
+    fn new_seeded(sample_rate: f32, channel_idx: usize) -> Self {
         Self {
             delay: stages::delay::State::new(sample_rate),
             echo_filter: 0.0,
@@ -186,6 +197,12 @@ impl ChannelState {
             duck: stages::duck::State::new(sample_rate),
             reverse: stages::reverse::State::new(sample_rate),
             stutter: stages::stutter::State::new(sample_rate),
+            // Each channel gets its own fixed seed so the sparkle grains
+            // decorrelate across the stereo field without any clock or RNG.
+            sparkle: stages::sparkle::State::new_seeded(
+                sample_rate,
+                0x5EED_1234 ^ (channel_idx as u32 + 1).wrapping_mul(0x9E37_79B9),
+            ),
             safety_env: 0.0,
         }
     }
@@ -218,6 +235,8 @@ struct Knobs {
     cascade: f32,
     duck: f32,
     speed: f32,
+    aura: f32,
+    sparkle: f32,
 }
 
 #[derive(Params)]
@@ -279,6 +298,12 @@ pub struct TimeMachineParams {
 
     #[id = "speed"]
     speed: FloatParam,
+
+    #[id = "aura"]
+    aura: FloatParam,
+
+    #[id = "sparkle"]
+    sparkle: FloatParam,
 
     #[id = "hold"]
     hold: BoolParam,
@@ -374,6 +399,12 @@ impl Default for TimeMachineParams {
             speed: FloatParam::new("Speed", stages::stutter::DEFAULT_SPEED, linear(0.25, 2.0))
                 .with_step_size(0.01)
                 .with_smoother(SmoothingStyle::Linear(30.0)),
+            aura: FloatParam::new("Aura", stages::halo::DEFAULT_AURA, linear(0.0, 1.0))
+                .with_step_size(0.01)
+                .with_smoother(SmoothingStyle::Linear(30.0)),
+            sparkle: FloatParam::new("Sparkle", stages::sparkle::DEFAULT_SPARKLE, linear(0.0, 1.0))
+                .with_step_size(0.01)
+                .with_smoother(SmoothingStyle::Linear(30.0)),
             hold: BoolParam::new("Hold", false),
             octave_up: BoolParam::new("Octave Up", false),
             editor_state: Arc::new(std::sync::RwLock::new(EditorState::new(980, 652))),
@@ -383,7 +414,7 @@ impl Default for TimeMachineParams {
 
 /// Fresh channel states at `sample_rate`.
 fn fresh_channels(sample_rate: f32) -> [ChannelState; MAX_CHANNELS] {
-    core::array::from_fn(|_| ChannelState::new(sample_rate))
+    core::array::from_fn(|channel_idx| ChannelState::new_seeded(sample_rate, channel_idx))
 }
 
 impl Default for TimeMachine {
@@ -428,6 +459,8 @@ impl TimeMachine {
         params.cascade.smoothed.reset(params.cascade.default_plain_value());
         params.duck.smoothed.reset(params.duck.default_plain_value());
         params.speed.smoothed.reset(params.speed.default_plain_value());
+        params.aura.smoothed.reset(params.aura.default_plain_value());
+        params.sparkle.smoothed.reset(params.sparkle.default_plain_value());
     }
 
     fn read_knobs(&self) -> Knobs {
@@ -450,6 +483,8 @@ impl TimeMachine {
             cascade: params.cascade.smoothed.next(),
             duck: params.duck.smoothed.next(),
             speed: params.speed.smoothed.next(),
+            aura: params.aura.smoothed.next(),
+            sparkle: params.sparkle.smoothed.next(),
         }
     }
 
@@ -473,6 +508,7 @@ impl TimeMachine {
                         TimeMode::Ducking => channel.duck.clear(),
                         TimeMode::Reverse => channel.reverse.clear(),
                         TimeMode::Stutter => channel.stutter.clear(),
+                        TimeMode::Sparkle => channel.sparkle.clear(),
                         TimeMode::Dual | TimeMode::PingPong => {}
                     }
                 }
@@ -536,6 +572,7 @@ impl TimeMachine {
                     feedback: k.feedback,
                     shimmer: k.shimmer,
                     tone: k.tone,
+                    aura: k.aura,
                 },
                 sample_rate,
             ),
@@ -618,6 +655,17 @@ impl TimeMachine {
                     len_ms: k.time_ms(TimeMode::Stutter),
                     speed: k.speed,
                     mix: 1.0,
+                },
+                sample_rate,
+            ),
+            TimeMode::Sparkle => stages::sparkle::process(
+                input,
+                &mut channel.sparkle,
+                &stages::sparkle::Params {
+                    time_ms: k.time_ms(TimeMode::Sparkle),
+                    feedback: k.feedback,
+                    sparkle: k.sparkle,
+                    tone: k.tone,
                 },
                 sample_rate,
             ),
@@ -831,7 +879,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &TimeMachinePara
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("TIME MACHINE").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("11-Mode Delay & Echo Station")
+                        egui::RichText::new("Delay & Echo Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(218, 234, 242)),
                     );
@@ -907,7 +955,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &TimeMachinePara
 impl ClapPlugin for TimeMachine {
     const CLAP_ID: &'static str = "com.dhaggerty.timemachine";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("TimeMachine: an 11-mode delay and echo multi-effect box");
+        Some("TimeMachine: a delay and echo multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =
@@ -946,6 +994,12 @@ fn draw_extras(
         }
         TimeMode::Shimmer => {
             pui::draw_knob(ui, "Shimmer", &params.shimmer, setter, accent, KnobSize::medium());
+            pui::draw_knob(ui, "Aura", &params.aura, setter, accent, KnobSize::medium());
+            ui.label(
+                egui::RichText::new("aura adds a fifth voice, breath, and air")
+                    .size(11.0)
+                    .color(egui::Color32::from_rgb(85, 125, 145)),
+            );
         }
         TimeMode::Tape => {
             pui::draw_knob(ui, "Head 1", &params.head1, setter, accent, KnobSize::medium());
@@ -984,6 +1038,14 @@ fn draw_extras(
         }
         TimeMode::Stutter => {
             pui::draw_knob(ui, "Speed", &params.speed, setter, accent, KnobSize::medium());
+        }
+        TimeMode::Sparkle => {
+            pui::draw_knob(ui, "Sparkle", &params.sparkle, setter, accent, KnobSize::medium());
+            ui.label(
+                egui::RichText::new("shimmers between 1 and 2 octaves, ring-mod air")
+                    .size(11.0)
+                    .color(egui::Color32::from_rgb(85, 125, 145)),
+            );
         }
     });
 }
@@ -1029,6 +1091,17 @@ mod tests {
             assert_eq!(machine.params.mix.smoothed.steps_left(), 720);
             assert_eq!(machine.params.level_db.smoothed.steps_left(), 1680);
         }
+    }
+
+    #[test]
+    fn magic_knobs_open_at_their_defaults_and_reach_the_stage() {
+        let machine = box_at_48k();
+        let knobs = machine.read_knobs();
+        assert_eq!(knobs.aura, stages::halo::DEFAULT_AURA);
+        assert_eq!(knobs.sparkle, stages::sparkle::DEFAULT_SPARKLE);
+        let params = TimeMachineParams::default();
+        assert_eq!(params.aura.value(), stages::halo::DEFAULT_AURA);
+        assert_eq!(params.sparkle.value(), stages::sparkle::DEFAULT_SPARKLE);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 Run `cargo test --locked --workspace --all-targets` for DSP, parameter, and
 render tests. The golden render harness runs every mode on fixed stimuli at
 48 kHz and compares selected output features with committed baselines.
-Each of the nine plugins has two render tests: a baseline comparison and
+Each multifx box has two render tests: a baseline comparison and
 a repeatability check. These tests do not exercise a DAW. Regenerate
 goldens only for intentional DSP changes, for
 example with `cargo run --locked -p dirtbox --bin dirtbox_goldens`.
@@ -26,8 +26,8 @@ that plugin.
    distribution, including embedded egui fonts. Build and package the
    universal VST3 bundles; verify the checksum, both architectures in every
    bundle, and signing and stapling if applicable.
-4. Install the candidate in a test location and check it in a DAW. Scan all
-   nine plugins; check audio, the editor, bypass, automation, and session
+4. Install the candidate in a test location and check it in a DAW. Scan every
+   shipping plugin; check audio, the editor, bypass, automation, and session
    save/reload. Record the macOS version, architecture, DAW version, and
    sample rates tested. A fat binary is not evidence of Intel runtime testing.
 
@@ -47,7 +47,7 @@ cargo run --locked -p dsp_audit --release -- --response hallpass:hall
 | Plugin | Crate | Modes | Documented listening |
 | --- | --- | --- | --- |
 | DirtBox | `dirtbox` | Fuzz · Gated Fuzz · Octave · Metal · Overdrive · Boost · Bass Sat · Tube Screamer | — |
-| TimeMachine | `timemachine` | Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter | — |
+| TimeMachine | `timemachine` | Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter · Sparkle | — |
 | HallPass | `hallpass` | Hall · Spring · Plate · Gated · Swell | — |
 | ModPod | `modpod` | Chorus · Flanger · Phaser · Univibe · Vibrato · Tremolo · Sync Trem · Pan · Wow & Flutter | — |
 | FilterQueen | `filterqueen` | Auto-Wah · Manual Wah · LFO Filter · Env Filter · Formant · 6-Band · Para-EQ · Tilt | — |

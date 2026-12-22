@@ -1,6 +1,6 @@
 # rust_vst
 
-Nine pedal-style audio effects for macOS, written in Rust with
+Pedal-style audio effects for macOS, written in Rust with
 [nice-plug](https://codeberg.org/RustAudio/nice-plug). Each plugin groups
 related effects behind one mode selector: drive, delay, reverb, modulation,
 filters and EQ, pitch, dynamics, glitch, or stereo utilities.
@@ -35,7 +35,7 @@ First-generation VST3 and CLAP bundles are kept unless you explicitly pass
 
 ## Editors
 
-All nine editors put mode tabs and the **Engaged / Bypassed** switch in the same
+The editors put mode tabs and the **Engaged / Bypassed** switch in the same
 place. The preview beside the switch shows a setting, not a live audio meter:
 for example, the dry/wet blend, TimeMachine’s delay time, GlitchFab’s programmed
 Step-Gate pattern, or UtilityStrip’s width. You can read these with playback stopped.
@@ -57,7 +57,7 @@ render of the default editor. FilterQueen also has a [Tilt response preview](ass
 | Plugin | Modes |
 | --- | --- |
 | **DirtBox** | Fuzz · Gated Fuzz · Octave · Metal · Overdrive · Boost · Bass Sat · Tube Screamer |
-| **TimeMachine** | Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter |
+| **TimeMachine** | Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter · Sparkle |
 | **HallPass** | Hall · Spring · Plate · Gated · Swell |
 | **ModPod** | Chorus · Flanger · Phaser · Univibe · Vibrato · Tremolo · Sync Trem · Pan · Wow & Flutter |
 | **FilterQueen** | Auto-Wah · Manual Wah · LFO Filter · Env Filter · Formant · 6-Band · Para-EQ · Tilt |
@@ -83,6 +83,15 @@ render of the default editor. FilterQueen also has a [Tilt response preview](ass
 - **TimeMachine → Cascade:** the first echo stays at the original pitch. Set
   Feedback above zero and Cascade to +12 semitones to hear each repeat climb
   an octave. Set Cascade to zero for unshifted repeats.
+- **TimeMachine → Shimmer:** Shimmer blends the octave-up repeat against the
+  clean echo. Aura adds a parallel fifth-up voice, a slow detune breath, and
+  an air sheen; at zero it is the original octave-only shimmer.
+- **TimeMachine → Sparkle:** a crystalline echo whose feedback path shifts
+  up one or two octaves — a slow sweep and each grain's random blend morph
+  between the two and all the mixtures in between — then ring-modulates into
+  the air band and gates into sparse twinkling grains. Sparkle sets both the
+  glitter blend and how often grains open; the left and right channels use
+  separate deterministic seeds.
 - **PitchWitch → Shift:** center Shift (0.50) and set Cents and Width to zero
   for unison. Width detunes the two channels in opposite directions.
   Check Level when reopening older projects: corrected crossfades can make
@@ -119,7 +128,7 @@ not follow the project tempo.
 ## Development
 
 DirtyVerb is an experimental driven reverb. Build it with `cargo build -p dirtyverb`.
-It is tested in the workspace but not in the nine-plugin installer or gallery.
+It is tested in the workspace but not in the shipping installer or gallery.
 
 CI checks formatting, Clippy, the generated catalog, and tests on macOS. It is
 manual only — `gh workflow run ci.yml` — so pushes never spend Actions minutes.

@@ -1,4 +1,4 @@
-//! UtilityStrip — a 4-mode utility box. One `UtilMode` enum param picks
+//! UtilityStrip — utility box. One `UtilMode` enum param picks
 //! which stage chain runs; every mode is a verbatim copy of the source pedal,
 //! whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -501,7 +501,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &UtilityStripPar
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("UTILITY STRIP").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("4-Mode Utility Station")
+                        egui::RichText::new("Utility Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(222, 216, 238)),
                     );
@@ -593,8 +593,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &UtilityStripPar
 
 impl ClapPlugin for UtilityStrip {
     const CLAP_ID: &'static str = "com.dhaggerty.utilitystrip";
-    const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("UtilityStrip: a 4-mode utility multi-effect box");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("UtilityStrip: a utility multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

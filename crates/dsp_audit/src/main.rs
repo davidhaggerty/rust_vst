@@ -1,4 +1,4 @@
-//! Offline measurement harness for the nine pedal boxes.
+//! Offline measurement harness for the pedal boxes.
 //!
 //! This is a development tool, not a plugin and not a shipped artifact. It
 //! drives every box × mode through the same per-sample entry points

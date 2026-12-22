@@ -1,4 +1,4 @@
-//! ModPod — a 9-mode modulation box. One `ModMode` enum param picks which
+//! ModPod — modulation box. One `ModMode` enum param picks which
 //! stage chain runs; every mode is a verbatim copy of the source pedal,
 //! whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -21,7 +21,7 @@ mod stages;
 
 const MAX_CHANNELS: usize = 2;
 
-/// The nine modulation flavors in the box. The `#[id]`s freeze at first
+/// The modulation flavors in the box. The `#[id]`s freeze at first
 /// release: they are what hosts store in automation lanes.
 #[derive(Enum, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModMode {
@@ -799,7 +799,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &ModPodParams) {
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("MOD POD").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("9-Mode Modulation Station")
+                        egui::RichText::new("Modulation Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(222, 230, 242)),
                     );
@@ -874,8 +874,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &ModPodParams) {
 
 impl ClapPlugin for ModPod {
     const CLAP_ID: &'static str = "com.dhaggerty.modpod";
-    const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("ModPod: a 9-mode modulation multi-effect box");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("ModPod: a modulation multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

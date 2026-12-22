@@ -1,4 +1,4 @@
-//! Dirt Box — an 8-in-1 drive multi-effect. One `DirtMode` enum param picks
+//! Dirt Box — drive multi-effect. One `DirtMode` enum param picks
 //! which stage chain runs; every mode is a verbatim copy of the source pedal,
 //! whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -590,7 +590,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &DirtBoxParams) 
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("DIRT BOX").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("8-in-1 Drive Station")
+                        egui::RichText::new("Drive Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(230, 218, 190)),
                     );
@@ -690,8 +690,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &DirtBoxParams) 
 
 impl ClapPlugin for DirtBox {
     const CLAP_ID: &'static str = "com.dhaggerty.dirtbox";
-    const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("DirtBox: an 8-in-1 drive multi-effect box");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("DirtBox: a drive multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

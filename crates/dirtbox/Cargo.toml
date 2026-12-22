@@ -1,10 +1,10 @@
 [package]
 name = "dirtbox"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "DirtBox: an 8-in-1 drive multi-effect box (fuzz, octave, metal, overdrive, boost, bass sat, tube screamer)"
+description = "DirtBox: a drive multi-effect box"
 
 [lib]
 crate-type = ["cdylib", "lib"]

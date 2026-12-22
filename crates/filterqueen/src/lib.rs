@@ -1,4 +1,4 @@
-//! FilterQueen — an 8-mode filter & EQ box. One `QueenMode` enum param
+//! FilterQueen — filter & EQ box. One `QueenMode` enum param
 //! picks which stage chain runs; every mode is a verbatim copy of the source
 //! pedal, whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -774,7 +774,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &FilterQueenPara
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("FILTER QUEEN").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("8-Mode Filter & EQ Station")
+                        egui::RichText::new("Filter & EQ Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(232, 222, 240)),
                     );
@@ -882,7 +882,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &FilterQueenPara
 impl ClapPlugin for FilterQueen {
     const CLAP_ID: &'static str = "com.dhaggerty.filterqueen";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("FilterQueen: an 8-mode filter and EQ multi-effect box");
+        Some("FilterQueen: a filter and EQ multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

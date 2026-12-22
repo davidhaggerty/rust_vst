@@ -7,5 +7,6 @@ pub(crate) mod halo;
 pub(crate) mod hold;
 pub(crate) mod pong;
 pub(crate) mod reverse;
+pub(crate) mod sparkle;
 pub(crate) mod stutter;
 pub(crate) mod tape;

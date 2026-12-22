@@ -1,4 +1,4 @@
-//! HallPass — a 5-mode reverb box. One `HallMode` enum param picks which
+//! HallPass — reverb box. One `HallMode` enum param picks which
 //! stage chain runs; every mode is a verbatim copy of the source pedal,
 //! whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -562,7 +562,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &HallPassParams)
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("HALL PASS").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("5-Mode Reverb Station")
+                        egui::RichText::new("Reverb Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(238, 231, 220)),
                     );
@@ -638,8 +638,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &HallPassParams)
 
 impl ClapPlugin for HallPass {
     const CLAP_ID: &'static str = "com.dhaggerty.hallpass";
-    const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("HallPass: a 5-mode reverb multi-effect box");
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("HallPass: a reverb multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

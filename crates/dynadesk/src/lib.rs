@@ -1,4 +1,4 @@
-//! DynamicsDesk — a 5-mode dynamics box. One `DeskMode` enum param picks
+//! DynamicsDesk — dynamics box. One `DeskMode` enum param picks
 //! which stage chain runs; every mode is a verbatim copy of the source pedal,
 //! whose crate has since been retired (see AGENTS.md, "Multifx boxes").
 //!
@@ -557,7 +557,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &DynamicsDeskPar
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("DYNAMICS DESK").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("5-Mode Dynamics Station")
+                        egui::RichText::new("Dynamics Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(226, 234, 244)),
                     );
@@ -644,7 +644,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &DynamicsDeskPar
 impl ClapPlugin for DynamicsDesk {
     const CLAP_ID: &'static str = "com.dhaggerty.dynadesk";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("DynamicsDesk: a 5-mode dynamics multi-effect box");
+        Some("DynamicsDesk: a dynamics multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =

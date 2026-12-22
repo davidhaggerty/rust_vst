@@ -1,10 +1,10 @@
 [package]
 name = "glitchfab"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "GlitchFab: a 7-mode lo-fi/glitch multi-effect box (glitch, bitcrush, vinyl, step-gate, ring-mod, noise, granular)"
+description = "GlitchFab: a lo-fi/glitch multi-effect box"
 
 [lib]
 crate-type = ["cdylib", "lib"]

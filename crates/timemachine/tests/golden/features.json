@@ -292,6 +292,38 @@
       "thd": 0.0,
       "tail_seconds": 0.5
     },
+    "sparkle.impulse": {
+      "rms": 0.00254125,
+      "peak": 0.54285717,
+      "dc": 0.000016113256,
+      "spectral_centroid": 2838.833,
+      "thd": 0.0,
+      "tail_seconds": 0.47
+    },
+    "sparkle.noise": {
+      "rms": 0.17129515,
+      "peak": 0.41728717,
+      "dc": 0.0025654717,
+      "spectral_centroid": 2747.008,
+      "thd": 0.0,
+      "tail_seconds": 0.5
+    },
+    "sparkle.sine220": {
+      "rms": 0.21966623,
+      "peak": 0.43986216,
+      "dc": 0.000090861875,
+      "spectral_centroid": 216.2399,
+      "thd": 0.009073255,
+      "tail_seconds": 0.5
+    },
+    "sparkle.sweep": {
+      "rms": 0.20982242,
+      "peak": 0.43302643,
+      "dc": 0.0006652406,
+      "spectral_centroid": 171.01143,
+      "thd": 0.0,
+      "tail_seconds": 0.5
+    },
     "stutter.impulse": {
       "rms": 0.0043223784,
       "peak": 0.7777778,

@@ -4,19 +4,11 @@ Guide for AI agents (and humans) working in this repo. This project contains Rus
 
 ## Project overview
 
-This is a personal/experimental Rust workspace that produces pedal-style audio effect plugins. The build, test, and release tooling targets macOS. The nine multifx **boxes** are listed under [Multifx boxes](#multifx-boxes).
+This is a personal/experimental Rust workspace that produces pedal-style audio effect plugins. The build, test, and release tooling targets macOS. The multifx **boxes** are listed under [Multifx boxes](#multifx-boxes).
 
-Each box groups related effects behind one mode selector:
+Each box groups related effects behind one mode selector. The shipping boxes are `dirtbox`, `timemachine`, `hallpass`, `modpod`, `filterqueen`, `pitchwitch`, `dynadesk`, `glitchfab`, and `utilstrip`.
 
-- `DirtBox` (`crates/dirtbox`): Fuzz · Gated Fuzz · Octave · Metal · Overdrive · Boost · Bass Sat · Tube Screamer.
-- `TimeMachine` (`crates/timemachine`): Delay · Dual · Shimmer · Tape · Lo-Fi · Freeze · Cascade · Ducking · Ping-Pong · Reverse · Stutter.
-- `HallPass` (`crates/hallpass`): Hall · Spring · Plate · Gated · Swell.
-- `ModPod` (`crates/modpod`): Chorus · Flanger · Phaser · Univibe · Vibrato · Tremolo · Sync Trem · Pan · Wow & Flutter.
-- `FilterQueen` (`crates/filterqueen`): Auto-Wah · Manual Wah · LFO Filter · Env Filter · Formant · 6-Band · Para-EQ · Tilt.
-- `PitchWitch` (`crates/pitchwitch`): Shift · Harmonize · Tape-Stop · Bend · Sub-Octave.
-- `DynamicsDesk` (`crates/dynadesk`): Comp · Opto · Limiter · Gate · Swell.
-- `GlitchFab` (`crates/glitchfab`): Glitch · BitCrush · Vinyl · Step-Gate · Ring-Mod · Noise · Granular.
-- `UtilityStrip` (`crates/utilstrip`): Mono · Widen · M/S · Doubler.
+`scripts/pedal_deploy.toml` is the canonical mode roster; `README.md` and `TESTING.md` are generated from it. Do not duplicate effect counts or mode lists in prose.
 
 `xtask` provides the standard `nice-plug` packaging helper entry point (`cargo xtask`). The deploy scripts in `scripts/` are the preferred way to build and install bundles.
 
@@ -99,7 +91,7 @@ status = "untested"         # "untested" (default) or "stable" — see TESTING.m
 tested_on = "..."           # optional: where/when a human verified the pedal
 ```
 
-Every entry carries a `modes` list. When adding a new pedal, add one `[[pedal]]` block here so the scripts pick it up automatically. After changing `modes`, `status`, or `tested_on`, run `./scripts/gen_catalog.sh` to refresh the README catalog and `TESTING.md` (`--check` verifies they are current).
+Every entry carries a `modes` list; this is the canonical roster, not a count to mirror elsewhere. When adding a new pedal, add one `[[pedal]]` block here so the scripts pick it up automatically. After changing `modes`, `status`, or `tested_on`, run `./scripts/gen_catalog.sh` to refresh the README catalog and `TESTING.md` (`--check` verifies they are current).
 
 ## Build and test commands
 
@@ -259,7 +251,7 @@ The Tube Screamer gain stage (`crates/dirtbox/src/stages/tube_screamer.rs`) keep
 
 ### Multifx boxes
 
-The nine box crates (`dirtbox`, `timemachine`, `hallpass`, `modpod`,
+The box crates (`dirtbox`, `timemachine`, `hallpass`, `modpod`,
 `filterqueen`, `pitchwitch`, `dynadesk`, `glitchfab`, `utilstrip`)
 each follow one template:
 

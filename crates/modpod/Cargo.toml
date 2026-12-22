@@ -1,10 +1,10 @@
 [package]
 name = "modpod"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "ModPod: a 9-mode modulation multi-effect box (chorus, flanger, phaser, univibe, vibrato, trem, sync trem, pan, wow & flutter)"
+description = "ModPod: a modulation multi-effect box"
 
 [lib]
 crate-type = ["cdylib", "lib"]

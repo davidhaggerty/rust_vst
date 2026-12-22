@@ -1,10 +1,10 @@
 [package]
 name = "filterqueen"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["David J. Haggerty"]
-description = "FilterQueen: an 8-mode filter/EQ multi-effect box (auto-wah, manual wah, LFO filter, env filter, formant, 6-band, para-EQ, tilt)"
+description = "FilterQueen: a filter/EQ multi-effect box"
 
 [lib]
 crate-type = ["cdylib", "lib"]

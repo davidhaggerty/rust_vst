@@ -1,4 +1,4 @@
-//! The nine box targets both offline binaries drive: one `Stepper` wrapper
+//! The box targets both offline binaries drive: one `Stepper` wrapper
 //! per box crate, built through the crate's own `render` entry points.
 
 use std::sync::Arc;

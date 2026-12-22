@@ -737,7 +737,7 @@ pub fn draw_ui(ui: &mut egui::Ui, setter: &ParamSetter, params: &GlitchFabParams
                 ui.vertical(|ui| {
                     ui.heading(egui::RichText::new("GLITCH FAB").color(accent).size(26.0));
                     ui.label(
-                        egui::RichText::new("7-Mode Lo-Fi & Glitch Station")
+                        egui::RichText::new("Lo-Fi & Glitch Station")
                             .size(12.0)
                             .color(egui::Color32::from_rgb(246, 223, 211)),
                     );
@@ -856,7 +856,7 @@ impl ClapPlugin for GlitchFab {
     /// not, and it must not change again.
     const CLAP_ID: &'static str = "com.dhaggerty.glitchghetto";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("GlitchFab: a 7-mode lo-fi and glitch multi-effect box");
+        Some("GlitchFab: a lo-fi and glitch multi-effect box");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] =
