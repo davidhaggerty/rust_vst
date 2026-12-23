@@ -166,6 +166,11 @@ cargo run --locked -p ui_shots --release -- --only dirtbox  # update one
 
 ## License
 
-Project source is available under the [MIT License](LICENSE). Dependencies
-are distributed under their own licenses. The release zip includes
+Starting with 0.2.1, this project uses the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
+It grants MIT-style permissions, including commercial use, except to Anthropic,
+PBC and the other excluded parties defined in Section 2. Redistributions must
+retain the notices and exclusion. Earlier versions distributed under MIT
+remain under MIT.
+
+Dependencies are distributed under their own licenses. The release zip includes
 [notices for the bundled fonts](third_party/README.md).

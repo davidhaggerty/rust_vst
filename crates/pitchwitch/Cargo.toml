@@ -1,8 +1,8 @@
 [package]
 name = "pitchwitch"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
-license = "MIT"
+license-file.workspace = true
 authors = ["David J. Haggerty"]
 description = "PitchWitch: a pitch multi-effect box"
 

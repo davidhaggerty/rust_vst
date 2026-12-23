@@ -2,7 +2,7 @@
 name = "pedal_shared"
 version = "0.3.0"
 edition = "2021"
-license = "MIT"
+license-file.workspace = true
 authors = ["David J. Haggerty"]
 description = "Shared DSP helpers, egui widgets, themes, and render harness for the pedal plugins"
 

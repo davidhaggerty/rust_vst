@@ -93,6 +93,30 @@ mod tests {
     }
 
     #[test]
+    fn diffused_feedback_decays_and_still_passes_a_later_echo() {
+        for sr in [44_100.0, 48_000.0, 96_000.0] {
+            let mut state = State::new(sr);
+            let params = Params { delay_ms: 50.0, feedback: 0.35 * 0.98, mix: 1.0, diffusion: 0.5 };
+            let delay = sr as usize / 20;
+            for amplitude in [0.5, 0.25] {
+                for i in 0..2 * sr as usize {
+                    let input = if i == 0 { amplitude } else { 0.0 };
+                    let wet = process(input, &mut state, &params, sr);
+                    assert!(wet.abs() <= 0.5, "{sr} Hz, frame {i}: runaway feedback {wet}");
+                    if i == delay {
+                        assert!(
+                            (wet - amplitude).abs() < 1e-5,
+                            "{sr} Hz: expected {amplitude}, got {wet}"
+                        );
+                    } else if i >= sr as usize {
+                        assert!(wet.abs() < 1e-5, "{sr} Hz, frame {i}: tail still at {wet}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn fractional_delay_splits_an_impulse_between_adjacent_samples() {
         let sr = 48_000.0;
         let mut state = State::new(sr);

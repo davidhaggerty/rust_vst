@@ -742,7 +742,8 @@ impl AllPassStage {
         let len = self.buffer.len();
         let delayed = self.buffer[self.index];
         let out = delayed - gain * input;
-        self.buffer[self.index] = input + gain * delayed;
+        // Feed back the output, not the raw tap, for unity magnitude at every frequency.
+        self.buffer[self.index] = input + gain * out;
         self.index = (self.index + 1) % len;
         out
     }
@@ -1384,16 +1385,23 @@ mod tests {
     #[test]
     fn all_pass_stage_does_not_distort_dc() {
         let mut stage = AllPassStage::new(10);
-        let out = stage.process(1.0, 0.7);
-        assert!(out.is_finite());
+        let mut out = 0.0;
+        for _ in 0..500 {
+            out = stage.process(1.0, 0.7);
+        }
+        assert!((out - 1.0).abs() < 1e-6, "settled DC gain: {out}");
     }
 
     #[test]
-    fn diffusion_network_does_not_blow_up() {
+    fn diffusion_network_preserves_impulse_energy() {
         let mut net = DiffusionNetwork::new(&[150, 211, 317]);
-        net.diffusion = 0.5;
-        let out = net.process(1.0);
-        assert!(out.is_finite() && (-1.0..=1.0).contains(&out));
+        net.diffusion = 1.0;
+        let mut energy = 0.0_f64;
+        for i in 0..48_000 {
+            let out = net.process(if i == 0 { 1.0 } else { 0.0 });
+            energy += f64::from(out).powi(2);
+        }
+        assert!((energy - 1.0).abs() < 1e-6, "impulse energy: {energy}");
     }
 
     #[test]

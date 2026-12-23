@@ -1,8 +1,8 @@
 [package]
 name = "timemachine"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
-license = "MIT"
+license-file.workspace = true
 authors = ["David J. Haggerty"]
 description = "TimeMachine: a delay and echo multi-effect box"
 

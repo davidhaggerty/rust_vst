@@ -1,8 +1,8 @@
 [package]
 name = "dirtyverb"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
-license = "MIT"
+license-file.workspace = true
 authors = ["David J. Haggerty"]
 description = "DirtyVerb: a Rust VST3 driven reverb pedal"
 

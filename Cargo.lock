@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "dirtbox"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "dirtyverb"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "pedal_shared",
@@ -799,7 +799,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "dsp_audit"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dirtbox",
  "dynadesk",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "dynadesk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -972,7 +972,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "filterqueen"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "glitchfab"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "hallpass"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "modpod"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -2221,7 +2221,7 @@ checksum = "8b870d8c151b6f2fb93e84a13146138f05d02ed11c7e7c54f8826aaaf7c9f184"
 
 [[package]]
 name = "pitchwitch"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "timemachine"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
@@ -2913,7 +2913,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "ui_shots"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dirtbox",
  "dynadesk",
@@ -2961,7 +2961,7 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "utilstrip"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nice-plug",
  "nice-plug-egui",
